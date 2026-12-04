@@ -42,6 +42,10 @@ parser.add_argument('--yaw', type=float, default=0.0)
 parser.add_argument('--model', choices=['v1', 'v2'], default='v2', help='Model robota')
 parser.add_argument('--person', default='', help='Body chodca "x1,y1 x2,y2 ..."')
 parser.add_argument('--person-speed', type=float, default=1.0, help='Rychlost chodca [m/s]')
+parser.add_argument('--person-delay', type=float, default=8.0,
+                    help='Kolko sekund simulacie chodec pred startom stoji (kym nabehne ROS)')
+parser.add_argument('--spawn-behind', type=float, default=0.0,
+                    help='Robot tolko metrov za chodcom, natoceny k nemu (prepise --x --y --yaw)')
 parser.add_argument('--frames', type=int, default=0,
                     help='Skonci po tolkych snimkach (0 = bez konca)')
 args, _ = parser.parse_known_args()
@@ -97,25 +101,20 @@ def build_world(stage, usd_file):
     sun.CreateIntensityAttr(2000.0)
     UsdGeom.XformCommonAPI(sun).SetRotate((30.0, 20.0, 0.0))
 
+    # mesh, nie Cube: navmesh chodca sa peci len z meshov
+    h = 25.0
+    floor = UsdGeom.Mesh.Define(stage, '/World/ground')
+    floor.CreatePointsAttr([(-h, -h, 0.0), (h, -h, 0.0), (h, h, 0.0), (-h, h, 0.0)])
+    floor.CreateFaceVertexCountsAttr([4])
+    floor.CreateFaceVertexIndicesAttr([0, 1, 2, 3])
+    floor.CreateNormalsAttr([(0.0, 0.0, 1.0)] * 4)
+    floor.CreateDisplayColorAttr([(0.6, 0.6, 0.6)])
+    UsdPhysics.CollisionAPI.Apply(floor.GetPrim())
+
     if usd_file == 'empty':
-        h = 25.0
-        floor = UsdGeom.Mesh.Define(stage, '/World/ground')
-        floor.CreatePointsAttr([(-h, -h, 0.0), (h, -h, 0.0), (h, h, 0.0), (-h, h, 0.0)])
-        floor.CreateFaceVertexCountsAttr([4])
-        floor.CreateFaceVertexIndicesAttr([0, 1, 2, 3])
-        floor.CreateNormalsAttr([(0.0, 0.0, 1.0)] * 4)
-        floor.CreateDisplayColorAttr([(0.6, 0.6, 0.6)])
-        UsdPhysics.CollisionAPI.Apply(floor.GetPrim())
         ViewportManager.set_camera_view('/OmniverseKit_Persp', eye=[-6.0, -6.0, 6.0],
                                         target=[0.0, 0.0, 0.0])
         return
-
-    ground = UsdGeom.Cube.Define(stage, '/World/ground')
-    UsdGeom.XformCommonAPI(ground).SetTranslate((0.0, 0.0, -0.05))
-    UsdGeom.XformCommonAPI(ground).SetScale((25.0, 25.0, 0.05))
-    ground.CreateDisplayColorAttr([(0.6, 0.6, 0.6)])
-    UsdPhysics.CollisionAPI.Apply(ground.GetPrim())
-
     load_usd_world(stage, usd_file)
 
 
@@ -369,7 +368,15 @@ def main():
     build_world(stage, args.world)
     if PERSON:
         robocup_people.bake_navmesh(stage, half_size=12.0)
-        robocup_people.add_person(simulation_app, stage, PERSON, args.person_speed)
+        robocup_people.add_person(simulation_app, stage, PERSON, args.person_speed,
+                                  args.person_delay)
+        if args.spawn_behind > 0:
+            dx, dy = robocup_people.walk_direction(PERSON)
+            args.x = PERSON[0][0] - args.spawn_behind * dx
+            args.y = PERSON[0][1] - args.spawn_behind * dy
+            args.yaw = math.atan2(dy, dx)
+            print(f'[robocup_isaac] robot spawn behind person: {args.x:.2f} {args.y:.2f} '
+                  f'yaw {args.yaw:.2f}', flush=True)
 
     usd_file, urdf = import_robot()
     height = base_height(urdf)

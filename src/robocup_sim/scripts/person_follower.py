@@ -16,9 +16,9 @@ from rclpy.node import Node
 class PersonFollower(Node):
     def __init__(self):
         super().__init__('person_follower')
-        self.follow_distance = self.declare_parameter('follow_distance', 1.0).value
+        self.follow_distance = self.declare_parameter('follow_distance', 0.4).value
         self.tolerance = self.declare_parameter('tolerance', 0.3).value
-        self.min_goal_shift = self.declare_parameter('min_goal_shift', 0.25).value
+        self.min_goal_shift = self.declare_parameter('min_goal_shift', 0.1).value
         self.lost_timeout = self.declare_parameter('lost_timeout', 2.0).value
         self.frame = self.declare_parameter('frame', 'odom').value
         self.person = None

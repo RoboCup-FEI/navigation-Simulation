@@ -45,6 +45,12 @@ def generate_launch_description():
         remappings=[('scan_in', '/scan_raw'), ('scan_out', '/scan')],
         condition=LaunchConfigurationEquals('model', 'v1'),
     )
+    hesai_deskew = Node(
+        package='robocup_sim', executable='hesai_deskew.py', name='hesai_deskew',
+        output='screen', parameters=[use_sim_time],
+        remappings=[('points_in', '/hesai/points_raw'), ('points_out', '/hesai/points')],
+        condition=LaunchConfigurationNotEquals('model', 'v1'),
+    )
     # Hesai je 0.44 m nad zemou: body od 5 cm nad zemou po 5 cm nad Hesaiom
     hesai_to_scan = Node(
         package='pointcloud_to_laserscan', executable='pointcloud_to_laserscan_node',
@@ -151,6 +157,7 @@ def generate_launch_description():
                               description='Segmentacia zeme z Hesai + dynamic_obstacle_predictor'),
         robot_state_publisher,
         scan_relay,
+        hesai_deskew,
         hesai_to_scan,
         rviz,
         steering,

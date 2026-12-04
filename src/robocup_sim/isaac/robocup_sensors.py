@@ -1,6 +1,7 @@
 # Senzory modelu v2 (robot_v2.urdf.xacro) v Isaac Sim, parametre podla
 # specifikacii vyrobcov:
-#   Hesai XT16               -> /hesai/points  (PointCloud2, hesai_frame)
+#   Hesai XT16               -> /hesai/points_raw  (PointCloud2, hesai_frame); casovanie
+#                               opravuje scripts/hesai_deskew.py -> /hesai/points
 #   Livox Horizon, len vstavana IMU (BMI088)
 #                            -> /livox/imu     (Imu, livox_frame)
 #     Samotny Livox lidar sa nesimuluje: solid state lidar s vlastnymi lucmi
@@ -179,7 +180,7 @@ def create_sensor_graphs(sensors, camera_resolution=CAMERA_RESOLUTION):
     create_ros2_rtx_lidar_graph(Ros2RtxLidarGraphConfig(
         graph_path='/Graph/ROS_Hesai', lidar_prim=sensors['hesai'],
         frame_id='hesai_frame', publish_laser_scan=False,
-        publish_point_cloud=True, point_cloud_topic='/hesai/points'))
+        publish_point_cloud=True, point_cloud_topic='/hesai/points_raw'))
     graph = create_ros2_camera_graph(Ros2CameraGraphConfig(
         graph_path='/Graph/ROS_Camera', camera_prim=sensors['camera'],
         frame_id='camera_optical_frame', camera_info_topic='/camera/camera_info',

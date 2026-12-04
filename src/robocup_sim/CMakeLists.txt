@@ -6,6 +6,7 @@ find_package(ament_cmake REQUIRED)
 install(PROGRAMS
   scripts/scan_no_hit_to_inf.py
   scripts/person_follower.py
+  scripts/hesai_deskew.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

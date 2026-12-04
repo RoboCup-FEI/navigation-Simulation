@@ -1,6 +1,6 @@
 # Chodec v simulacii cez IsaacSim Replicator Agent (IRA): animovana postava z NVIDIA
-# assetov (stahuje sa z S3), chodi dokola po zadanych bodoch (IRA spravanie 'patrol')
-# po navmeshi. Pouziva len casti IRA (navmesh, CharacterLoader); scenu, fyziku a ROS
+# assetov (stahuje sa z S3), po case delay prejde raz zadane body (IRA spravanie
+# 'patrol') po navmeshi a v poslednom zostane stat. Pouziva len casti IRA (navmesh, CharacterLoader); scenu, fyziku a ROS
 # riadi robocup_isaac.py. Postavy pocas behu posuva AgentsManager z
 # omni.metropolis.pipeline.
 #
@@ -46,11 +46,31 @@ def bake_navmesh(stage, half_size, height=3.0):
     return volume.GetPath()
 
 
-async def _load_person(stage, points, speed):
+def walk_direction(points, lookahead=0.5):
+    """Jednotkovy smer, ktorym chodec vyrazi z prveho bodu (podla navmesh cesty)."""
+    import math
+
+    import carb
+    import omni.anim.navigation.core as nav
+    (x0, y0), (x1, y1) = points[0], points[1]
+    path = nav.acquire_interface().get_navmesh().query_shortest_path(
+        start_pos=carb.Float3(x0, y0, 0.0), end_pos=carb.Float3(x1, y1, 0.0))
+    target = (x1, y1)
+    for q in (path.get_points() if path else []):
+        if math.hypot(q.x - x0, q.y - y0) >= lookahead:
+            target = (q.x, q.y)
+            break
+    d = math.hypot(target[0] - x0, target[1] - y0)
+    return (target[0] - x0) / d, (target[1] - y0) / d
+
+
+async def _load_person(stage, points, speed, delay):
     from isaacsim.replicator.agent.core.configuration.models.character import (CharacterConfig,
                                                                                 IRACharacterGroup)
     from isaacsim.replicator.agent.core.configuration.models.defs.behaviors import (
-        AnyCharacterBehavior, CharacterPatrolBehavior)
+        AnyCharacterBehavior, CharacterPatrolBehavior, CharacterStopBehavior)
+    from isaacsim.replicator.agent.core.configuration.models.defs.triggers import (
+        AnyCharacterTrigger, CharacterTimeTrigger)
     from isaacsim.replicator.agent.core.randomizer import Randomizer
     from isaacsim.replicator.agent.core.scene_assembly.character_loader import CharacterLoader
     from isaacsim.storage.native import get_assets_root_path
@@ -62,20 +82,24 @@ async def _load_person(stage, points, speed):
             return [url]
 
     path = [[float(x), float(y), 0.0] for x, y in points]
+    # IRA vybera rutiny nahodne podla vahy, nie po poradi: jedina rutina je statie,
+    # chodzu spusti casovy trigger a po nej postava znova stoji
+    walk = CharacterPatrolBehavior(speed_range=[speed, speed], path_points=path[1:])
     group = IRACharacterGroup(
         num=1, asset_path=url.rsplit('/', 2)[0] + '/', spawn_positions=[tuple(path[0])],
-        routines=[AnyCharacterBehavior(value=CharacterPatrolBehavior(speed_range=[speed, speed],
-                                                                     path_points=path))])
+        routines=[AnyCharacterBehavior(value=CharacterStopBehavior(time_range=[1e9, 1e9]))],
+        triggers=[AnyCharacterTrigger(value=CharacterTimeTrigger(
+            time=max(delay, 0.1), behavior=[AnyCharacterBehavior(value=walk)]))])
     config = CharacterConfig(groups={'person': group})
     return await OneCharacterLoader(config, Randomizer(0), stage).load()
 
 
-def add_person(simulation_app, stage, points, speed):
-    """Prida chodca, ktory chodi dokola po bodoch [(x, y), ...] rychlostou speed [m/s]."""
+def add_person(simulation_app, stage, points, speed, delay=0.0):
+    """Chodec v points[0], po delay [s] simulacie prejde raz body [(x, y), ...] rychlostou speed."""
     from omni.kit.async_engine import run_coroutine
-    task = run_coroutine(_load_person(stage, points, speed))
+    task = run_coroutine(_load_person(stage, points, speed, delay))
     while not task.done():
         simulation_app.update()
     if task.result() != 1:
         raise RuntimeError(f'person loading failed ({task.result()} characters loaded)')
-    print(f'[robocup_people] person walking {points} at {speed} m/s', flush=True)
+    print(f'[robocup_people] person walks {points} once at {speed} m/s after {delay} s', flush=True)
