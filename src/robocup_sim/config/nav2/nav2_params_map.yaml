@@ -1,0 +1,23 @@
+# Doplnok k nav2_params_{teb,dwb,tr}.yaml pre navigaciu v `map` (nav2.launch.py map:=true).
+# Ciele a globalny plan su v map, lokalna costmapa a controller ostavaju v odom (plynuly,
+# bez skokov pri oprave SLAMu). Globalna costmapa je stale klzava: mapa vznika pocas jazdy
+# a ciel v este nezmapovanej casti by inak lezal mimo nej.
+bt_navigator:
+  ros__parameters:
+    global_frame: map
+
+behavior_server:
+  ros__parameters:
+    local_frame: odom
+    global_frame: map
+
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      global_frame: map
+      plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
+      static_layer:
+        plugin: "nav2_costmap_2d::StaticLayer"
+        enabled: true
+        map_topic: /map
+        map_subscribe_transient_local: true

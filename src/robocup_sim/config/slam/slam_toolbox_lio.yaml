@@ -1,0 +1,23 @@
+# Doplnok k slam_toolbox.yaml pre lio:=true (robocup.launch.py).
+# Odometria zo Super-LIO je presna na ~1 cm, SLAM ma opravovat len pomaly drift: hlada
+# v uzkom okoli (+-5 cm, +-2 deg) a odchylku od odometrie silno penalizuje. S povodnym
+# okolim 0.5 m a rozmazanim 0.1 m si mylil dve strany tenkych stien areny a pri dverach
+# posunul map az o 26 cm. Ak by odometria driftovala viac, zvysit *_variance_penalty.
+slam_toolbox:
+  ros__parameters:
+    max_laser_range: 12.0
+    scan_buffer_size: 30
+    scan_buffer_maximum_scan_distance: 10.0
+
+    correlation_search_space_dimension: 0.1
+    correlation_search_space_smear_deviation: 0.02
+    coarse_search_angle_offset: 0.0349
+    coarse_angle_resolution: 0.00698
+    distance_variance_penalty: 0.001
+    angle_variance_penalty: 0.001
+    minimum_distance_penalty: 0.01
+    minimum_angle_penalty: 0.01
+
+    loop_search_space_dimension: 2.0
+    loop_match_minimum_response_coarse: 0.5
+    loop_match_minimum_response_fine: 0.6

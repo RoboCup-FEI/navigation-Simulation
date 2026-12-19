@@ -3,7 +3,12 @@
 #   Hesai XT16               -> /hesai/points_raw  (PointCloud2, hesai_frame); casovanie
 #                               opravuje scripts/hesai_deskew.py -> /hesai/points
 #   Livox Horizon, len vstavana IMU (BMI088)
-#                            -> /livox/imu     (Imu, livox_frame)
+#                            -> /livox/imu     (Imu, livox_frame), 200 Hz, trieda PoseImu
+#     IMU sa pocita z pozy robota v kazdom kroku fyziky, nie senzorom IMU z Isaacu: ten
+#     publikoval len raz za render snimok (50 Hz), nemal odstredive zrychlenie a pri
+#     kontakte so zarubnou hlasil nastavenu rychlost, nie skutocny pohyb (gyro sa na
+#     trase A -> B rozislo s natocenim o 8 deg). Super-LIO potrebuje IMU, ktora s
+#     pohybom lidaru sedi.
 #     Samotny Livox lidar sa nesimuluje: solid state lidar s vlastnymi lucmi
 #     v Isaac Sim 6.2 nepublikoval ziadne data.
 #   Basler a2A1920-160ucPRO  -> /camera/image_raw, /camera/camera_info
@@ -16,11 +21,10 @@
 import math
 import xml.etree.ElementTree as ET
 
+import numpy as np
 import omni.graph.core as og
-import usdrt.Sdf
 from isaacsim.ros2.nodes import (Ros2CameraGraphConfig, Ros2RtxLidarGraphConfig,
                                  create_ros2_camera_graph, create_ros2_rtx_lidar_graph)
-from isaacsim.sensors.experimental.physics import IMU
 from isaacsim.sensors.experimental.rtx import Lidar
 from pxr import Gf, Sdf, UsdGeom, Vt
 
@@ -29,6 +33,8 @@ CORE = 'omni:sensor:Core:'
 EMITTER = CORE + 'emitterState:s001:'
 # nie je v schema OmniLidar, ale profily ho maju (rotary lidar: vystrely za sekundu)
 REPORT_RATE = CORE + 'reportRateBaseHz'
+
+GRAVITY = 9.80665
 
 # Hesai XT16 (Pandar XT16 user manual): 16 kanalov s krokom 2 deg (+15..-15 deg),
 # 360 deg, 10 Hz, horizontalne rozlisenie 0.18 deg, dosah 0.05-120 m, presnost 1 cm,
@@ -131,48 +137,59 @@ def create_basler(stage, path, optical_pose):
     set_local_pose(stage, path, flip * optical_pose)
 
 
-def create_imu_graph(imu_path, frame_id, topic):
-    keys = og.Controller.Keys
-    og.Controller.edit(
-        {'graph_path': '/Graph/ROS_LivoxImu', 'evaluator_name': 'execution'},
-        {
-            keys.CREATE_NODES: [
-                ('Tick', 'omni.graph.action.OnPlaybackTick'),
-                ('Context', 'isaacsim.ros2.bridge.ROS2Context'),
-                ('SimTime', 'isaacsim.core.nodes.IsaacReadSimulationTime'),
-                ('ReadImu', 'isaacsim.sensors.physics.IsaacReadIMU'),
-                ('PubImu', 'isaacsim.ros2.bridge.ROS2PublishImu'),
-            ],
-            keys.SET_VALUES: [
-                ('SimTime.inputs:resetOnStop', True),
-                ('ReadImu.inputs:imuPrim', [usdrt.Sdf.Path(imu_path)]),
-                ('ReadImu.inputs:readGravity', True),
-                ('PubImu.inputs:frameId', frame_id),
-                ('PubImu.inputs:topicName', topic),
-            ],
-            keys.CONNECT: [
-                ('Tick.outputs:tick', 'ReadImu.inputs:execIn'),
-                ('ReadImu.outputs:execOut', 'PubImu.inputs:execIn'),
-                ('ReadImu.outputs:angVel', 'PubImu.inputs:angularVelocity'),
-                ('ReadImu.outputs:linAcc', 'PubImu.inputs:linearAcceleration'),
-                ('ReadImu.outputs:orientation', 'PubImu.inputs:orientation'),
-                ('Context.outputs:context', 'PubImu.inputs:context'),
-                ('SimTime.outputs:simulationTime', 'PubImu.inputs:timeStamp'),
-            ],
-        },
-    )
+class PoseImu:
+    """IMU zo skutocneho pohybu robota, step() v kazdom kroku fyziky (pred krokom)."""
+
+    def __init__(self, urdf, frame, topic, dt):
+        import rclpy
+        from rclpy.node import Node
+        from sensor_msgs.msg import Imu
+        mount = frame_pose(urdf, frame)
+        self.offset = np.array(mount.ExtractTranslation())
+        # Gf ma riadkove vektory: transpozicia da stlpcovu maticu senzor -> base_link
+        self.mount = np.array(mount.ExtractRotationMatrix()).T
+        self.frame, self.dt, self.msg_type = frame, dt, Imu
+        if not rclpy.ok():
+            rclpy.init()
+        self.node = Node('isaac_imu')
+        self.pub = self.node.create_publisher(Imu, topic, 100)
+        self.last = None
+
+    def step(self, t, position, wxyz):
+        w, x, y, z = (float(v) for v in wxyz)
+        base = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                         [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                         [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+        pos = np.asarray(position, dtype=float) + base @ self.offset
+        rot = base @ self.mount
+        if self.last is None:
+            self.last = (pos, rot, None)
+            return
+        last_pos, last_rot, last_vel = self.last
+        vel = (pos - last_pos) / self.dt
+        self.last = (pos, rot, vel)
+        if last_vel is None:
+            return
+        acc = rot.T @ ((vel - last_vel) / self.dt + np.array([0.0, 0.0, GRAVITY]))
+        d = last_rot.T @ rot
+        gyr = np.array([d[2, 1] - d[1, 2], d[0, 2] - d[2, 0], d[1, 0] - d[0, 1]]) / (2 * self.dt)
+        m = self.msg_type()
+        ns = round(t * 1e9)
+        m.header.stamp.sec, m.header.stamp.nanosec = ns // 10**9, ns % 10**9
+        m.header.frame_id = self.frame
+        m.orientation_covariance[0] = -1.0  # orientaciu IMU nedava
+        m.angular_velocity.x, m.angular_velocity.y, m.angular_velocity.z = map(float, gyr)
+        m.linear_acceleration.x, m.linear_acceleration.y, m.linear_acceleration.z = map(float, acc)
+        self.pub.publish(m)
 
 
 def create_sensors(stage, base_link, urdf):
     """Create the v2 sensors under base_link. Call before setup_simulation."""
     hesai = base_link + '/rtx_hesai'
     camera = base_link + '/sensor_camera'
-    imu = base_link + '/sensor_livox_imu'
     create_hesai_xt16(stage, hesai, frame_pose(urdf, 'hesai_frame'))
     create_basler(stage, camera, frame_pose(urdf, 'camera_optical_frame'))
-    IMU.create(imu)
-    set_local_pose(stage, imu, frame_pose(urdf, 'livox_frame'))
-    return {'hesai': hesai, 'camera': camera, 'imu': imu}
+    return {'hesai': hesai, 'camera': camera}
 
 
 def create_sensor_graphs(sensors, camera_resolution=CAMERA_RESOLUTION):
@@ -188,4 +205,3 @@ def create_sensor_graphs(sensors, camera_resolution=CAMERA_RESOLUTION):
     width, height = camera_resolution
     og.Controller.attribute(graph + '/RenderProduct.inputs:width').set(width)
     og.Controller.attribute(graph + '/RenderProduct.inputs:height').set(height)
-    create_imu_graph(sensors['imu'], 'livox_frame', '/livox/imu')

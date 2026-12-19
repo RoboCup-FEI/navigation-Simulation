@@ -1,5 +1,5 @@
 # slam_toolbox (async), nahrada za ROS1 gmapping. Publikuje map->odom a /map.
-# Navigacia bezi v odom, takze SLAM je tu len na mapu v RViz.
+# Bez lio:=true bezi navigacia v odom a SLAM je len na mapu v RViz, s lio:=true su v map ciele.
 slam_toolbox:
   ros__parameters:
     use_sim_time: true

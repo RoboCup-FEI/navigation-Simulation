@@ -18,12 +18,33 @@ rosdep update && rosdep install --from-paths src --ignore-src -y --rosdistro jaz
 Isaac Sim sa očakáva v `~/isaacsim` (inak `ISAACSIM_PATH`). Workspace sa
 zbuilduje pri prvom `./run.sh`.
 
+### Super-LIO (len pre `--lio`)
+
+Samostatný workspace `~/lio_ws` (inak `LIO_WS`). Commit `2544fc1` má rovnaký
+algoritmus ako verzia na casterovi (`f89f48d`), mení len build súbory. Do
+`~/lio_ws/src` treba aj balík `livox_ros_driver2` (stačia definície správ).
+
+```bash
+sudo apt install libgoogle-glog-dev libgflags-dev libtbb-dev
+git clone -b ros2 https://github.com/Liansheng-Wang/Super-LIO.git ~/lio_ws/src/Super-LIO
+git -C ~/lio_ws/src/Super-LIO checkout 2544fc1
+git -C ~/lio_ws/src/Super-LIO apply "$PWD/src/robocup_sim/config/lio/super_lio_robust.patch"   # z koreňa tohto ws
+cd ~/lio_ws && source /opt/ros/jazzy/setup.bash && colcon build --cmake-args -DCMAKE_BUILD_TYPE=Release
+```
+
+Patch pridáva parametre `lio.kf.plane_thresh` a `lio.kf.robust_width` (menšia váha
+bodov, ktoré nesedia na rovine). Bez neho si Super-LIO postupne nakloní mapu.
+Na jazde A → B → A (30 m) klesla najväčšia chyba z 17 na 3 cm. Šumy IMU v
+`config/lio/hesai_sim.yaml` platia pre simulované IMU, na robote ich treba zmeniť.
+Robot musí pri štarte pár sekúnd stáť.
+
 ## Spustenie
 
 ```bash
 ./run.sh                          # aréna, robot, RViz, ovládanie cez rqt
 ./run.sh --nav [--planner dwb]    # + Nav2 (predvolene TEB), cieľ cez 2D Goal Pose
 ./run.sh --nav --slam             # + slam_toolbox (len mapa pre RViz)
+./run.sh --lio                    # + Nav2 a SLAM, odometria zo Super-LIO, ciele v map
 ./run.sh --predictor              # + segmentácia zeme a predictor prekážok
 ./run.sh --world empty --person "2,-5 12,-5 12,5 2,5" --person-speed 0.8 --follow
 ./run.sh --model v1 | --headless | --x 2 --y -1 --yaw 1.57 | --build
@@ -39,7 +60,11 @@ stiahne postavu z internetu a Isaac potom potrebuje ~2 GB RAM navyše.
 - **Isaac** (`src/robocup_sim/isaac`): aréna alebo prázdna podlaha, robot
   model v2 (Hesai XT16, kamera Basler, IMU z Livoxu) na kinematickom podvozku
   riadenom cez `/cmd_vel`. `/odom` je presná svetová póza, rámec `odom` je
-  rámec arény.
+  rámec arény (s `--lio` ide presná póza len na `/ground_truth/odom`).
+- **Lokalizácia** (`--lio`): `map → odom` slam_toolbox, `odom → base_link`
+  Super-LIO z Hesai a IMU (200 Hz). `hesai_lio_points.py` pridá bodom čas
+  a kanál, `lio_odom.py` prevedie výstup na `/odom` a TF. Počiatok je štartová
+  póza robota v aréne, takže súradnice v `map` sedia s arénou.
 - **Chodec** (`--person`): postava z IsaacSim Replicator Agent, ktorá chodí
   dokola po zadaných bodoch po navmeshi.
 - **Vnímanie** (`--predictor`): Hesai → `ground_segmentation_ros2` →
@@ -81,7 +106,7 @@ stiahne postavu z internetu a Isaac potom potrebuje ~2 GB RAM navyše.
 
 ## Známe obmedzenia
 
-- Navigácia beží v `odom`, globálna lokalizácia nie je.
+- Bez `--lio` beží navigácia v `odom` a globálna lokalizácia nie je.
 - Kolízia chodca je len trigger, robot cez neho prejde.
 - Predikcia a sociálna zóna existujú len pri pohybujúcom sa človeku.
 - Isaac občas spadne na chybe GPU `DEVICE_LOST`(klasika)_

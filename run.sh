@@ -6,6 +6,9 @@
 #   ./run.sh --build         najprv prebuilduje ws
 #   ./run.sh --nav           aj Nav2 (ciel cez 2D Goal Pose v RViz)
 #   ./run.sh --nav --slam    aj slam_toolbox (len mapa pre RViz, navigacia ho nepouziva)
+#   ./run.sh --lio           odometriu pocita Super-LIO (Hesai + IMU), nie Isaac; zapne aj --nav
+#                            a SLAM, ciele su v map. Potrebuje zbuildovany ~/lio_ws (LIO_WS).
+#                            Da sa pridat k --follow aj --escort
 #   ./run.sh --nav --planner dwb    lokalny planner: teb (default) | dwb | tr
 #   ./run.sh --model v1      povodny model robota (default v2)
 #   ./run.sh --predictor     segmentacia zeme z Hesai + dynamic_obstacle_predictor
@@ -14,6 +17,15 @@
 #                            (--headless, --x, --y, --yaw, --world SUBOR.usd|empty,
 #                             --person "x1,y1 x2,y2", --person-speed M_S)
 #   ./run.sh --world empty --person "3,-3 3,3"   prazdny svet a chodec medzi bodmi
+#   ./run.sh --follow --person arena --spawn-behind 1.0   robot nasleduje chodca A -> B cez dvere
+#   ./run.sh --escort        robot vedie chodca do ciela --escort-goal x,y,yaw (default B v
+#                            arene); zapne aj --nav a --predictor, chodec ide za robotom
+#                            (--person-follows-robot 1.2, ak nie je zadane inak)
+#   ./run.sh --escort --x 8.853 --y -0.187 --yaw 3.133   escort v arene z A do B
+#   ./run.sh --escort --world empty --x 0 --y 0 --yaw 0 --escort-goal 6,4,1.57
+#   ./run.sh --escort --world empty --x 0 --y 0 --yaw 0 --escort-goal "4,0 4,4 0,4 0,0"
+#                            escort po stvorci (body oddelene medzerou, yaw nepovinny)
+#   ... --person-pace 0.3,1.2   chodec ide nahodnym tempom 0.3-1.2 m/s, obcas zastane
 #
 # Obe strany bezia v cistom prostredi len s /opt/ros/$ROS_DISTRO (default
 # jazzy) a tymto ws, aby
@@ -25,11 +37,15 @@ WS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ISAACSIM_PATH="${ISAACSIM_PATH:-$HOME/isaacsim}"
 ROS_DISTRO="${ROS_DISTRO:-jazzy}"
 STARTUP_TIMEOUT=600
+LIO_WS="${LIO_WS:-$HOME/lio_ws}"
 
 BUILD=0
 NAV=false
 PREDICTOR=false
 FOLLOW=false
+ESCORT=false
+LIO=false
+ESCORT_GOAL=-1.929,2.481,3.008
 SLAM=false
 PLANNER=teb
 MODEL=v2
@@ -39,14 +55,29 @@ while [ $# -gt 0 ]; do
         --build) BUILD=1 ;;
         --nav) NAV=true ;;
         --slam) SLAM=true ;;
+        --lio) LIO=true; NAV=true; ISAAC_ARGS+=(--lio) ;;
         --predictor) PREDICTOR=true ;;
         --follow) FOLLOW=true; NAV=true; PREDICTOR=true ;;
+        --escort) ESCORT=true; NAV=true; PREDICTOR=true ;;
+        --escort-goal) ESCORT_GOAL="$2"; shift ;;
         --planner) PLANNER="$2"; shift ;;
         --model) MODEL="$2"; shift ;;
         *) ISAAC_ARGS+=("$1") ;;
     esac
     shift
 done
+if [ "$ESCORT" = true ] && [[ " ${ISAAC_ARGS[*]} " != *" --person-follows-robot "* ]]; then
+    ISAAC_ARGS+=(--person-follows-robot 1.2)
+fi
+
+LIO_SETUP=""
+if [ "$LIO" = true ]; then
+    if [ ! -f "$LIO_WS/install/super_lio/share/super_lio/package.xml" ]; then
+        echo "--lio: Super-LIO is not built in $LIO_WS (set LIO_WS)" >&2
+        exit 1
+    fi
+    LIO_SETUP="source '$LIO_WS/install/local_setup.bash' &&"
+fi
 
 clean_env() {
     env -i HOME="$HOME" USER="${USER:-}" PATH=/usr/bin:/bin TERM="${TERM:-xterm}" \
@@ -56,7 +87,7 @@ clean_env() {
 
 ros() {
     clean_env RMW_IMPLEMENTATION=rmw_fastrtps_cpp bash -c \
-        "source /opt/ros/$ROS_DISTRO/setup.bash && source '$WS/install/setup.bash' && $1"
+        "source /opt/ros/$ROS_DISTRO/setup.bash && $LIO_SETUP source '$WS/install/setup.bash' && $1"
 }
 
 if [ ! -x "$ISAACSIM_PATH/python.sh" ]; then
@@ -101,7 +132,7 @@ if ((t >= STARTUP_TIMEOUT)); then
 fi
 
 echo "[run.sh] starting ROS 2 side"
-ros "exec ros2 launch robocup_sim robocup.launch.py nav:=$NAV planner:=$PLANNER model:=$MODEL predictor:=$PREDICTOR follow:=$FOLLOW slam:=$SLAM" &
+ros "exec ros2 launch robocup_sim robocup.launch.py nav:=$NAV planner:=$PLANNER model:=$MODEL predictor:=$PREDICTOR follow:=$FOLLOW escort:=$ESCORT escort_goal:='$ESCORT_GOAL' slam:=$SLAM lio:=$LIO" &
 LAUNCH_PID=$!
 
 wait -n "$ISAAC_PID" "$LAUNCH_PID" || true

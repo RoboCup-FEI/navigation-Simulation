@@ -2,6 +2,8 @@
 # controller, planner, behavior, bt_navigator, waypoint_follower a lifecycle
 # manager, parametre podla zvoleneho plannera. Naviguje sa v `odom`, controller
 # posiela /cmd_vel priamo do Isaacu. Spusta ho robocup.launch.py nav:=true.
+# map:=true: globalne planovanie a ciele v `map` zo SLAMu (nav2_params_map.yaml sa nacita
+# po parametroch plannera a prepise ich), lokalne riadenie ostava v `odom`.
 import os
 
 from ament_index_python.packages import get_package_share_directory
@@ -25,6 +27,8 @@ def launch_setup(context, *args, **kwargs):
                                'config', 'nav2', PLANNER_FILES[planner])
     cmd_vel_out = LaunchConfiguration('cmd_vel_out').perform(context)
     params = [params_file, {'use_sim_time': True}]
+    if LaunchConfiguration('map').perform(context) == 'true':
+        params.insert(1, os.path.join(os.path.dirname(params_file), 'nav2_params_map.yaml'))
 
     controller = Node(
         package='nav2_controller', executable='controller_server', output='screen',
@@ -64,6 +68,8 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('planner', default_value='teb',
                               description='Lokalny planner: dwb | teb | tr'),
+        DeclareLaunchArgument('map', default_value='false',
+                              description='Globalne planovanie v map (potrebuje SLAM), inak v odom'),
         DeclareLaunchArgument('cmd_vel_out', default_value='/cmd_vel',
                               description='Tema, na ktoru controller a behavior posielaju cmd_vel'),
         OpaqueFunction(function=launch_setup),

@@ -6,7 +6,10 @@ find_package(ament_cmake REQUIRED)
 install(PROGRAMS
   scripts/scan_no_hit_to_inf.py
   scripts/person_follower.py
+  scripts/escort.py
   scripts/hesai_deskew.py
+  scripts/hesai_lio_points.py
+  scripts/lio_odom.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

@@ -43,8 +43,74 @@ dynamic_obstacle_predictor:
     moving_persistence: 0.2       # stricter bar demanded of a short lookback
     static_confirm_persistence: 0.45
     static_confirm_samples: 2     # repeats before a track is latched scenery
-    occupancy_match_radius: 0.35
+    # 0.35 let a wall next to a walking person "occupy" the spot the person
+    # just left (corridors, doors); with background subtraction 0.2 is enough.
+    occupancy_match_radius: 0.20
     occupancy_support_count: 3    # lone stray points do not prove occupancy
+
+    # Judge against the footprint left >= min_shift metres back (up to
+    # max_lookback s): a 0.4 m/s walker never clears its own width + match
+    # radius within persistence_delay.
+    persistence_min_shift: 0.7
+    persistence_max_lookback: 3.0
+    # A footprint point hidden behind something nearer is not evidence that
+    # the object left (occluded walls used to turn into movers).
+    persistence_occlusion_aware: true
+    occlusion_margin: 0.25
+    occlusion_bin_deg: 0.5
+    occlusion_halfwidth_deg: 0.75
+
+    # Background subtraction: cells occupied for >= min_time (walls, door
+    # frames, furniture) are dropped before clustering, so a person walking
+    # along a wall or through a door is a cluster of their own. A cell leaves
+    # the background when the sensor sees through it or after forget seconds.
+    background_subtraction: true
+    background_cell: 0.10
+    background_min_time: 2.0
+    background_min_hits: 12
+    background_forget: 10.0
+    background_free_margin: 0.30
+    background_occupied_cells: 1
+
+    # Published as moving only after confirm consecutive moving verdicts
+    # (false movers are 0.1-0.9 s blips), kept through hold non-moving ones
+    # (a walker's verdict flickers), and only within max_range with enough points.
+    dynamic_confirm_cycles: 4
+    dynamic_hold_cycles: 5
+    dynamic_min_points: 40
+    dynamic_max_range: 6.0
+    agent_tf_max_unmatched: 0.3
+
+    # Person classification from the 3D cluster shape (narrow, reaching the
+    # floor and up to the top the sensor can see at that range: Hesai upper
+    # beam +15 deg from 0.44 m). A track that looks like a person in >= 3 and
+    # >= half of its frames is a person: published even when standing still,
+    # kept 3 s through occlusions, only given person-shaped clusters, and the
+    # ground under it never becomes background.
+    person_classification: true
+    person_min_extent: 0.15
+    person_max_extent: 0.9
+    person_min_thickness: 0.15    # wall slices are flat, a body is a curved arc
+    person_max_bottom: 0.5
+    person_top_cap: 1.2
+    person_top_margin: 0.25
+    person_max_top: 2.3
+    person_sensor_height: 0.44
+    person_upper_fov_deg: 15.0
+    person_min_points: 30
+    person_confirm_hits: 3
+    person_confirm_ratio: 0.5
+    person_track_timeout: 3.0
+    person_gate_growth: 1.0
+    person_bg_exclusion: 0.5
+    person_assoc_max_extent: 1.2   # a person track may take a non-person-shaped cluster up to this size,
+    person_assoc_continuity: 0.15  # ...only if matched in the previous cycle
+    person_assoc_nonperson_gate: 0.6   # ...and this close to the prediction
+    person_static_min_like: 5      # standing person published only if >= 5 of last 10 clusters were person-shaped
+    agent_tf_use_measurement: true # TF at the latest measurement, not the lagging filtered position
+    dynamic_min_disp: 0.0
+    dynamic_min_straightness: 0.0
+    persistence_debug: false
 
     point_spacing: 0.05
     corridor_radius: 0.18

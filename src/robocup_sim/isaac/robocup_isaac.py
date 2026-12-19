@@ -16,6 +16,22 @@
 # vyberie podla Ubuntu). xacro sa spusta s /opt/ros/$ROBOCUP_ROS_DISTRO (jazzy):
 #   env -i HOME=$HOME DISPLAY=$DISPLAY XAUTHORITY=$XAUTHORITY PATH=/usr/bin:/bin \
 #     ~/isaacsim/python.sh src/robocup_sim/isaac/robocup_isaac.py
+#
+# --lio: odometriu pocita Super-LIO na ROS strane (robocup.launch.py lio:=true). Isaac potom
+# nepublikuje TF odom -> base_link a presnu pozu dava len na /ground_truth/odom (startova
+# poza a porovnanie presnosti).
+#
+# --person arena: testovacia trasa chodca A -> B v arene cez stredy dveri (PERSON_ROUTES).
+# Najkratsia navmesh cesta medzi A a B obchadza zarubne tak tesne, ze ruky postavy
+# prechadzaju stenou.
+#
+# --person-follows-robot D: escort test, robot vedie chodca. Chodec stoji D + 3 m za
+# robotom (alebo v --person "x,y"), po --person-delay k nemu dojde na D (predictor publikuje cloveka az po
+# pohybe, robot dovtedy caka) a potom ide za nim vo vzdialenosti D od stredu robota
+# (robocup_people.add_escort_person). Za robotom ide pomocny prim ESCORT_TARGET (robot
+# sa hybe cez PhysX, nie cez USD), bod prichodu je prim ESCORT_APPROACH.
+# --person-pace MIN,MAX: chodec pri escorte nejde konstantne, ale nahodnym tempom
+# z <MIN, MAX> m/s a obcas na par sekund zastane (robocup_people.EscortLeash).
 import argparse
 import math
 import os
@@ -40,18 +56,42 @@ parser.add_argument('--x', type=float, default=1.0)
 parser.add_argument('--y', type=float, default=0.0)
 parser.add_argument('--yaw', type=float, default=0.0)
 parser.add_argument('--model', choices=['v1', 'v2'], default='v2', help='Model robota')
-parser.add_argument('--person', default='', help='Body chodca "x1,y1 x2,y2 ..."')
+parser.add_argument('--lio', action='store_true',
+                    help='Odometria zo Super-LIO: presna poza len na /ground_truth/odom, bez TF')
+parser.add_argument('--person', default='',
+                    help='Body chodca "x1,y1 x2,y2 ..." alebo nazov trasy z PERSON_ROUTES (napr. arena)')
 parser.add_argument('--person-speed', type=float, default=1.0, help='Rychlost chodca [m/s]')
+parser.add_argument('--person-avoids-robot', action='store_true',
+                    help='Chodec sa vyhyba robotovi (predvolene nie: inak pri sledovani zastavi)')
 parser.add_argument('--person-delay', type=float, default=8.0,
                     help='Kolko sekund simulacie chodec pred startom stoji (kym nabehne ROS)')
 parser.add_argument('--spawn-behind', type=float, default=0.0,
                     help='Robot tolko metrov za chodcom, natoceny k nemu (prepise --x --y --yaw)')
+parser.add_argument('--person-follows-robot', type=float, default=0.0, metavar='D',
+                    help='Chodec ide za robotom vo vzdialenosti D (escort); --person "x,y" = jeho start')
+parser.add_argument('--person-pace', default='', metavar='MIN,MAX',
+                    help='Pri escorte premenliva rychlost chodca [m/s] so zastaveniami')
 parser.add_argument('--frames', type=int, default=0,
                     help='Skonci po tolkych snimkach (0 = bez konca)')
 args, _ = parser.parse_known_args()
-PERSON = [tuple(float(v) for v in p.split(',')) for p in args.person.split()]
-if len(PERSON) == 1:
+PERSON_ROUTES = {
+    'arena': '8.853,-0.187 7.6,-0.3 5.6,-0.4 4.2,-1.3 3.0,-2.0 1.9,-2.0 0.3,1.87 -0.9,1.87 -1.929,2.481',
+}
+PERSON = [tuple(float(v) for v in p.split(','))
+          for p in PERSON_ROUTES.get(args.person, args.person).split()]
+if args.lio and args.model == 'v1':
+    parser.error('--lio potrebuje 3D lidar a IMU (--model v2)')
+if len(PERSON) == 1 and not args.person_follows_robot:
     parser.error('--person potrebuje aspon dva body')
+ESCORT_TARGET = '/World/escort_target'
+ESCORT_APPROACH = '/World/escort_approach'
+if args.person_follows_robot > 0:
+    if len(PERSON) > 1 or args.spawn_behind:
+        parser.error('--person-follows-robot berie z --person len start chodca, bez --spawn-behind')
+    PERSON = PERSON or [(args.x - (args.person_follows_robot + 3.0) * math.cos(args.yaw),
+                         args.y - (args.person_follows_robot + 3.0) * math.sin(args.yaw))]
+    APPROACH = (args.x - args.person_follows_robot * math.cos(args.yaw),
+                args.y - args.person_follows_robot * math.sin(args.yaw))
 
 simulation_app = SimulationApp({'headless': args.headless})
 
@@ -282,7 +322,7 @@ def create_base_graph(articulation):
                 ('CmdVel.inputs:topicName', '/cmd_vel'),
                 ('Odom.inputs:chassisPrim', target),
                 ('Pose.inputs:prim', target),
-                ('PubOdom.inputs:topicName', '/odom'),
+                ('PubOdom.inputs:topicName', '/ground_truth/odom' if args.lio else '/odom'),
                 ('PubOdom.inputs:odomFrameId', 'odom'),
                 ('PubOdom.inputs:chassisFrameId', 'base_link'),
                 ('PubTF.inputs:parentFrameId', 'odom'),
@@ -295,7 +335,7 @@ def create_base_graph(articulation):
                 ('Tick.outputs:tick', 'Odom.inputs:execIn'),
                 ('Context.outputs:context', 'CmdVel.inputs:context'),
                 ('Odom.outputs:execOut', 'PubOdom.inputs:execIn'),
-                ('Odom.outputs:execOut', 'PubTF.inputs:execIn'),
+                *([] if args.lio else [('Odom.outputs:execOut', 'PubTF.inputs:execIn')]),
                 # poza zo sveta, nie z IsaacComputeOdometry: ten ju meria od pozy v prvom
                 # ticku, a ked robota pri starte nieco posunie (napr. spawn v prekazke),
                 # je cely odom pootoceny voci arene. odom = ramec areny
@@ -328,13 +368,14 @@ def create_base_graph(articulation):
 
 class KinematicBase:
 
-    def __init__(self, articulation, height):
+    def __init__(self, articulation, height, imu=None):
         # Articulation az v prvom kroku: physics views existuju az po play(), ale
         # podvozok musi drzat robota uz od prveho kroku, inak sa pred nim robot
         # pohne a odometria si zoberie naklonenu pociatocnu pozu
         self.path = articulation
         self.robot = None
         self.height = height
+        self.imu = imu
         self.lin = og.Controller.attribute(CMD_VEL_NODE + '.outputs:linearVelocity')
         self.ang = og.Controller.attribute(CMD_VEL_NODE + '.outputs:angularVelocity')
         self.v = self.w = 0.0
@@ -352,6 +393,9 @@ class KinematicBase:
         positions, orientations = self.robot.get_world_poses()
         x, y, _ = positions.numpy()[0]
         qw, qx, qy, qz = orientations.numpy()[0]
+        if self.imu is not None:
+            self.imu.step(SimulationManager.get_simulation_time(), positions.numpy()[0],
+                          (qw, qx, qy, qz))
         yaw = math.atan2(2 * (qw * qz + qx * qy), 1 - 2 * (qy ** 2 + qz ** 2))
         self.robot.set_world_poses([[x, y, self.height]],
                                    [[math.cos(yaw / 2), 0.0, 0.0, math.sin(yaw / 2)]])
@@ -368,8 +412,16 @@ def main():
     build_world(stage, args.world)
     if PERSON:
         robocup_people.bake_navmesh(stage, half_size=12.0)
-        robocup_people.add_person(simulation_app, stage, PERSON, args.person_speed,
-                                  args.person_delay)
+        if args.person_follows_robot > 0:
+            for prim, (x, y) in ((ESCORT_TARGET, (args.x, args.y)), (ESCORT_APPROACH, APPROACH)):
+                UsdGeom.XformCommonAPI(UsdGeom.Xform.Define(stage, prim)).SetTranslate((x, y, 0.0))
+            robocup_people.add_escort_person(simulation_app, stage, PERSON[0], args.yaw,
+                                             ESCORT_APPROACH, ESCORT_TARGET,
+                                             args.person_follows_robot, args.person_speed,
+                                             args.person_delay)
+        else:
+            robocup_people.add_person(simulation_app, stage, PERSON, args.person_speed,
+                                      args.person_delay)
         if args.spawn_behind > 0:
             dx, dy = robocup_people.walk_direction(PERSON)
             args.x = PERSON[0][0] - args.spawn_behind * dx
@@ -416,16 +468,33 @@ def main():
         robocup_sensors.create_sensor_graphs(sensors)
     simulation_app.update()
 
-    base = KinematicBase(articulation, height)
+    imu = None
+    if args.model == 'v2':
+        imu = robocup_sensors.PoseImu(urdf, 'livox_frame', '/livox/imu', PHYSICS_DT)
+    base = KinematicBase(articulation, height, imu)
     SimulationManager.register_callback(lambda dt, context: base.step(),
                                         event=SimulationEvent.PHYSICS_PRE_STEP)
+    escort = None
+    if args.person_follows_robot > 0:
+        escort = UsdGeom.XformCommonAPI(stage.GetPrimAtPath(ESCORT_TARGET))
+        pace = tuple(float(v) for v in args.person_pace.split(',')) if args.person_pace else None
+        leash = robocup_people.EscortLeash((args.x, args.y), pace)
+        sim_time = 0.0
     app_utils.play()
     simulation_app.update()
     print('[robocup_isaac] simulation running', flush=True)
     frame = 0
+    avoidance_done = not PERSON or args.person_avoids_robot
     while simulation_app.is_running():
         simulation_app.update()
         frame += 1
+        if not avoidance_done:
+            avoidance_done = robocup_people.disable_obstacle_avoidance()
+        if escort is not None and base.robot is not None:
+            t = SimulationManager.get_simulation_time()
+            x, y = leash.update(t, t - sim_time, base.robot.get_world_poses()[0].numpy()[0][:2])
+            sim_time = t
+            escort.SetTranslate((x, y, 0.0))
         if args.frames and frame >= args.frames:
             break
     app_utils.stop()

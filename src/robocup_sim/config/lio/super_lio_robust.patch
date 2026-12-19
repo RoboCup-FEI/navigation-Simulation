@@ -1,0 +1,73 @@
+diff --git a/src/super_lio/include/lio/params.h b/src/super_lio/include/lio/params.h
+index 18b80a9..34d90f2 100644
+--- a/src/super_lio/include/lio/params.h
++++ b/src/super_lio/include/lio/params.h
+@@ -68,6 +68,8 @@ namespace LI2Sup{
+   extern int g_kf_max_iterations;
+   extern bool g_kf_align_gravity;
+   extern double g_kf_quit_eps;
++  extern double g_kf_plane_thresh;
++  extern double g_kf_robust_width;
+ 
+   /// submaps
+   extern double g_submap_resolution;
+diff --git a/src/super_lio/src/lio/params.cpp b/src/super_lio/src/lio/params.cpp
+index 747ae8b..a575e84 100644
+--- a/src/super_lio/src/lio/params.cpp
++++ b/src/super_lio/src/lio/params.cpp
+@@ -51,6 +51,8 @@ namespace LI2Sup{
+   int g_kf_max_iterations = 4;
+   bool g_kf_align_gravity = true;
+   double g_kf_quit_eps;
++  double g_kf_plane_thresh = 0.1;   // max distance of the neighbours from their plane [m]
++  double g_kf_robust_width = 0.0;   // width of the Cauchy weight [m], 0 = constant weight
+ 
+   /// submap 
+   double g_submap_resolution;
+diff --git a/src/super_lio/src/lio/super_lio.cpp b/src/super_lio/src/lio/super_lio.cpp
+index d1a3ae7..0009b1c 100644
+--- a/src/super_lio/src/lio/super_lio.cpp
++++ b/src/super_lio/src/lio/super_lio.cpp
+@@ -47,7 +47,7 @@ inline bool calc_plane_coeff(const int N, const std::array<V3, 5>& points, std::
+   for (int i = 0; i < N; ++i) {
+     const V3& p = points[i];
+     auto dist = abcd[0] * p(0) + abcd[1] * p(1) + abcd[2] * p(2) + abcd[3];
+-    if (std::abs(dist) > 0.1) return false;
++    if (std::abs(dist) > g_kf_plane_thresh) return false;
+   }
+   return true;
+ }
+@@ -502,8 +502,14 @@ void SuperLIO::Observe(){
+             J.head<3>() = point_body_d.cross(nb);
+             J.tail<3>() = normvec;
+       
+-            local_acc.HTVH += J * 1000 * J.transpose();
+-            local_acc.HTVr -= J * 1000 * error;
++            // Cauchy weight, so points off their plane (edges, moving people) pull less
++            double weight = 1000.0;
++            if (g_kf_robust_width > 0.0) {
++              const double q = error / g_kf_robust_width;
++              weight /= 1.0 + q * q;
++            }
++            local_acc.HTVH += J * weight * J.transpose();
++            local_acc.HTVr -= J * weight * error;
+           }
+         }
+     });
+diff --git a/src/super_lio/src/ros/ROSWrapper.cpp b/src/super_lio/src/ros/ROSWrapper.cpp
+index 5e156b4..7381314 100644
+--- a/src/super_lio/src/ros/ROSWrapper.cpp
++++ b/src/super_lio/src/ros/ROSWrapper.cpp
+@@ -142,6 +142,12 @@ void LoadParamFromRos(rclcpp::Node& node)
+   node.declare_parameter<double>("lio.kf.kf_quit_eps", 0.0);
+   node.get_parameter("lio.kf.kf_quit_eps", g_kf_quit_eps);
+ 
++  node.declare_parameter<double>("lio.kf.plane_thresh", 0.1);
++  node.get_parameter("lio.kf.plane_thresh", g_kf_plane_thresh);
++
++  node.declare_parameter<double>("lio.kf.robust_width", 0.0);
++  node.get_parameter("lio.kf.robust_width", g_kf_robust_width);
++
+   // submaps
+   node.declare_parameter<double>("lio.submap.submap_resolution", 0.0);
+   node.get_parameter("lio.submap.submap_resolution", g_submap_resolution);

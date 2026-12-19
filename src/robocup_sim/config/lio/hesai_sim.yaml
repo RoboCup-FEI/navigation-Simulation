@@ -1,0 +1,46 @@
+# Super-LIO pre simulovany Hesai XT16 a IMU v livox_frame. Vstupy: /hesai/points_lio
+# (scripts/hesai_lio_points.py) a /livox/imu (200 Hz). Dosah ako na casterovi,
+# voxely jemnejsie: v arene (male miestnosti) vysla mensia chyba nez s 0.25 / 0.5 m.
+# plane_thresh a robust_width pridava super_lio_robust.patch (bez neho sa ignoruju a chyba je
+# v arene ~5x vacsia: kraje a nerovne plochy naklonia mapu). Sumy IMU su pre IMU zo simulacie
+# (bez sumu a biasu), pre skutocne IMU ich treba zvysit podla senzora.
+# lidar_imu = poza lidaru v ramci IMU z URDF (HESAI_XYZ - LIVOX_XYZ), pri zmene montaze upravit.
+super_lio:
+  ros__parameters:
+    lio.map.save_map: false
+    lio.ros.lidar_topic: "/hesai/points_lio"
+    lio.ros.imu_topic: "/livox/imu"
+
+    lio.sensor.lidar_type: 2
+    lio.sensor.blind: 0.4
+    lio.sensor.maxrange: 40.0
+    lio.sensor.filter_rate: 1
+    lio.sensor.enable_downsample: true
+    lio.sensor.voxel_fliter_size: 0.1
+    lio.sensor.gravity_norm: 9.80665
+    lio.sensor.imu_type: 1
+    lio.sensor.imu_na: 0.001
+    lio.sensor.imu_ng: 0.00001
+    lio.sensor.imu_nba: 0.0000001
+    lio.sensor.imu_nbg: 0.00000001
+
+    lio.extrinsic.lidar_imu: [-0.004, 0.0, 0.1452,
+                              1.0, 0.0, 0.0,
+                              0.0, 1.0, 0.0,
+                              0.0, 0.0, 1.0]
+    lio.extrinsic.odom_robo: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+    lio.hash_map.hash_capacity: 1000000
+    lio.hash_map.vox_resolution: 0.25
+
+    lio.kf.kf_type: 0
+    lio.kf.kf_max_iterations: 4
+    lio.kf.kf_align_gravity: true
+    lio.kf.kf_quit_eps: 0.001
+    lio.kf.plane_thresh: 0.03
+    lio.kf.robust_width: 0.02
+
+    lio.output.map: false
+    lio.output.dense: false
+    lio.output.pub_step: 10
+    lio.eva.timer: false

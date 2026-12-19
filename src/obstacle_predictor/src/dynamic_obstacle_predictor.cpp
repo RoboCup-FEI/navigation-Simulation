@@ -41,6 +41,7 @@
 #include <algorithm>
 #include <memory>
 #include <unordered_map>
+#include <unordered_set>
 #include <cstdint>
 #include <deque>
 
@@ -65,6 +66,7 @@ struct ScanPoint
     double range;
     double angle;
     int index;
+    double z{0.0};   // height above the output frame's ground (z = 0)
 };
 
 struct Point2D
@@ -86,6 +88,9 @@ struct Segment
     // "narrow" and sailed through the size filter.
     double extent;
     double thickness;
+    double z_min{0.0};
+    double z_max{0.0};
+    bool person_like{false};
 };
 
 // One position sample in the odom frame, used to judge motion over a time
@@ -102,6 +107,7 @@ struct PlanarTransform
 {
     double r00{1.0}, r01{0.0}, r10{0.0}, r11{1.0};
     double tx{0.0}, ty{0.0};
+    double tz{0.0};   // height of the source frame origin in the target frame
 
     Point2D apply(double x, double y) const
     {
@@ -116,6 +122,7 @@ struct Footprint
 {
     rclcpp::Time stamp;
     std::vector<Point2D> pts;
+    Point2D center;   // track position when the footprint was taken
 };
 
 // What a track's recent position history says about whether it is really
@@ -148,6 +155,7 @@ struct Track
     // Size of the most recently associated cluster, so an object that grows
     // into infrastructure-sized geometry can be dropped as a mover.
     double last_extent{0.0};
+    std::size_t last_points{0};
     // Where this object's cluster sat over the last couple of seconds, and
     // how much of the oldest of those footprints is still occupied now.
     std::deque<Footprint> footprints;
@@ -162,6 +170,20 @@ struct Track
     // rather than re-decided every cycle: what a thing IS does not flicker,
     // and a per-cycle test leaks a prediction on every noisy dip.
     bool confirmed_static{false};
+    // Hysteresis on the published moving/static verdict (see dynamic_confirm_cycles).
+    int dyn_streak{0};
+    int nondyn_streak{0};
+    bool dyn_confirmed{false};
+    double last_vx{0.0};
+    double last_vy{0.0};
+    // Person classification: matched frames, how many looked like a person,
+    // and the latched verdict.
+    int seen_frames{0};
+    int person_hits{0};
+    bool is_person{false};
+    bool has_moved{false};   // was published as moving at least once
+    Point2D last_measurement{0.0, 0.0};   // world position of the last associated cluster
+    uint32_t recent_like{0};   // bit history of person-shaped matches, newest in bit 0
     // Latest window statistics, computed once per cycle and reused by both
     // the classifier and the diagnostic markers.
     MotionEvidence evidence;
@@ -211,11 +233,55 @@ private:
         min_dynamic_speed_ = declare_parameter<double>("min_dynamic_speed", 0.35);
 
         // How the footprint (still-there?) test is run and judged.
-        occupancy_match_radius_ = declare_parameter<double>("occupancy_match_radius", 0.35);
+        occupancy_match_radius_ = declare_parameter<double>("occupancy_match_radius", 0.20);
         occupancy_support_count_ = declare_parameter<int>("occupancy_support_count", 3);
+        // Footprint points that are no longer occupied only prove the object left if
+        // the sensor can actually see that spot now. A spot hidden behind something
+        // nearer (a door frame, a corner, a person walking past a wall) says nothing,
+        // yet used to count as "cleared" and turned occluded walls into movers.
+        persistence_occlusion_aware_ =
+            declare_parameter<bool>("persistence_occlusion_aware", true);
+        // Background subtraction: odom-frame cells that have been occupied for a
+        // while (walls, door frames, furniture) are dropped before clustering, so a
+        // person walking past them or through a door forms a cluster of their own
+        // instead of merging into the structure. A cell leaves the background once
+        // the sensor sees through it (a return farther away at that azimuth) or it
+        // has not been hit for background_forget seconds.
+        background_subtraction_ = declare_parameter<bool>("background_subtraction", true);
+        bg_cell_ = declare_parameter<double>("background_cell", 0.10);
+        bg_min_time_ = declare_parameter<double>("background_min_time", 2.0);
+        bg_min_hits_ = declare_parameter<int>("background_min_hits", 12);
+        bg_forget_ = declare_parameter<double>("background_forget", 10.0);
+        bg_free_margin_ = declare_parameter<double>("background_free_margin", 0.30);
+        bg_occupied_cells_ = declare_parameter<int>("background_occupied_cells", 1);
+        // A track is published as moving only after this many consecutive moving
+        // verdicts (false movers are 0.1-0.9 s blips) and stays published through
+        // up to dynamic_hold_cycles non-moving ones (a real walker's verdict
+        // flickers). 1 / 0 = no hysteresis.
+        dynamic_confirm_cycles_ = declare_parameter<int>("dynamic_confirm_cycles", 4);
+        dynamic_hold_cycles_ = declare_parameter<int>("dynamic_hold_cycles", 5);
+        // A walker covers ground in a fairly straight line and is a cluster of
+        // dozens of points; jittering wall edges and sparse far blobs are not.
+        dynamic_min_disp_ = declare_parameter<double>("dynamic_min_disp", 0.0);
+        dynamic_min_straightness_ = declare_parameter<double>("dynamic_min_straightness", 0.0);
+        dynamic_min_points_ = declare_parameter<int>("dynamic_min_points", 40);
+        // Far away the clusters are sparse and wall slices / ground misreads beyond
+        // gaps slide with the robot; a person to follow or avoid is closer.
+        dynamic_max_range_ = declare_parameter<double>("dynamic_max_range", 6.0);
+        persistence_debug_ = declare_parameter<bool>("persistence_debug", false);
+        occlusion_margin_ = declare_parameter<double>("occlusion_margin", 0.25);
+        occlusion_bin_ = declare_parameter<double>("occlusion_bin_deg", 0.5) * M_PI / 180.0;
+        occlusion_halfwidth_bins_ = std::max(0, static_cast<int>(std::ceil(
+            declare_parameter<double>("occlusion_halfwidth_deg", 0.75) * M_PI / 180.0 / occlusion_bin_)));
         persistence_delay_ = declare_parameter<double>("persistence_delay", 1.5);
         persistence_fast_delay_ = declare_parameter<double>("persistence_fast_delay", 0.7);
         persistence_keep_extra_ = declare_parameter<double>("persistence_keep_extra", 0.5);
+        // Judge against the footprint the object left when it was at least this far
+        // from where it is now (0 = fixed time lookback only). A slow walker moves
+        // less than its own width plus occupancy_match_radius in persistence_delay,
+        // so its old footprint is still "occupied" by itself and it never qualifies.
+        persistence_min_shift_ = declare_parameter<double>("persistence_min_shift", 0.7);
+        persistence_max_lookback_ = declare_parameter<double>("persistence_max_lookback", 3.0);
         persistence_min_points_ = declare_parameter<int>("persistence_min_points", 5);
         persistence_smoothing_ = declare_parameter<double>("persistence_smoothing", 0.35);
         footprint_points_ = declare_parameter<int>("footprint_points", 24);
@@ -263,6 +329,44 @@ private:
         // (input of the social_nav2 costmap layers)
         publish_agent_tf_ = declare_parameter<bool>("publish_agent_tf", true);
         agent_tf_prefix_ = declare_parameter<std::string>("agent_tf_prefix", "agent_");
+        // TF agent_<id> only while the track was actually measured this recently;
+        // a dead-reckoned position runs straight on while a person turns through a
+        // door, and consumers (follower, social layer) would chase that.
+        agent_tf_max_unmatched_ = declare_parameter<double>("agent_tf_max_unmatched", 0.3);
+        agent_tf_use_measurement_ = declare_parameter<bool>("agent_tf_use_measurement", true);
+
+        // Person classification from the 3D shape of a cluster. A track that
+        // repeatedly looks like a person is kept and published as one whether
+        // it moves or not, survives longer occlusions, is never handed a
+        // non-person cluster (no ID jumps onto a wall) and the ground under it
+        // never turns into background.
+        person_classification_ = declare_parameter<bool>("person_classification", true);
+        person_min_extent_ = declare_parameter<double>("person_min_extent", 0.15);
+        person_max_extent_ = declare_parameter<double>("person_max_extent", 0.9);
+        // a body seen from one side is a curved arc; a wall slice is flat
+        person_min_thickness_ = declare_parameter<double>("person_min_thickness", 0.15);
+        person_max_bottom_ = declare_parameter<double>("person_max_bottom", 0.5);
+        person_top_cap_ = declare_parameter<double>("person_top_cap", 1.2);
+        person_top_margin_ = declare_parameter<double>("person_top_margin", 0.25);
+        person_max_top_ = declare_parameter<double>("person_max_top", 2.3);
+        person_sensor_height_ = declare_parameter<double>("person_sensor_height", 0.44);
+        person_upper_fov_ = declare_parameter<double>("person_upper_fov_deg", 15.0) * M_PI / 180.0;
+        person_min_points_ = declare_parameter<int>("person_min_points", 30);
+        person_confirm_hits_ = declare_parameter<int>("person_confirm_hits", 3);
+        person_confirm_ratio_ = declare_parameter<double>("person_confirm_ratio", 0.5);
+        person_track_timeout_ = declare_parameter<double>("person_track_timeout", 3.0);
+        person_gate_growth_ = declare_parameter<double>("person_gate_growth", 1.0);
+        person_bg_exclusion_ = declare_parameter<double>("person_bg_exclusion", 0.5);
+        // a person track may still take a cluster that is not person-shaped (a body
+        // brushing a door frame) as long as it is not wall-sized
+        person_assoc_max_extent_ = declare_parameter<double>("person_assoc_max_extent", 1.2);
+        // ...but only without a gap (matched in the previous cycle) and close to the
+        // prediction; after an occlusion the next cluster has to look like a person
+        person_assoc_continuity_ = declare_parameter<double>("person_assoc_continuity", 0.15);
+        person_assoc_nonperson_gate_ = declare_parameter<double>("person_assoc_nonperson_gate", 0.6);
+        // a person that is not moving is published only while most of its recent
+        // clusters were person-shaped (a track stuck on a door frame is not)
+        person_static_min_like_ = declare_parameter<int>("person_static_min_like", 5);
         max_tracks_ = declare_parameter<int>("max_tracks", 5);
     }
 
@@ -367,7 +471,7 @@ private:
     // slid along it or how noisy its centroid looked. Unlike the arrival
     // test (is it standing where nothing was?), this cannot be fooled by
     // the scattered background clutter an outdoor scene leaves everywhere.
-    void updatePersistence(Track& t, const rclcpp::Time& stamp)
+    void updatePersistence(Track& t, int seg_idx, const rclcpp::Time& stamp)
     {
         if (t.footprints.empty()) return;
 
@@ -377,21 +481,56 @@ private:
         // a shorter lookback early on keeps a genuine mover from being
         // invisible for the whole delay -- the caller simply demands
         // stronger clearance from a young verdict.
-        const Footprint& oldest = t.footprints.front();
+        const Footprint* ref = &t.footprints.front();
+        if (persistence_min_shift_ > 0.0)
+        {
+            // newest footprint old enough that lies far enough behind the object
+            for (auto it = t.footprints.rbegin(); it != t.footprints.rend(); ++it)
+            {
+                if ((stamp - it->stamp).seconds() < persistence_fast_delay_) continue;
+                if (distWorld(it->center, t.position) >= persistence_min_shift_)
+                {
+                    ref = &*it;
+                    break;
+                }
+            }
+        }
+        const Footprint& oldest = *ref;
         const double age = (stamp - oldest.stamp).seconds();
         if (age < persistence_fast_delay_) return;
 
-        std::size_t visible = 0, still = 0;
+        std::size_t visible = 0, still = 0, still_bg = 0, occluded = 0;
         for (const auto& p : oldest.pts)
         {
             // Absence out of range proves nothing, so only judge ground the
             // sensor can currently see.
             const Point2D local = world_to_sensor_.apply(p.x, p.y);
-            if (std::hypot(local.x, local.y) > scan_range_max_use_) continue;
+            const double range = std::hypot(local.x, local.y);
+            if (range > scan_range_max_use_) continue;
+            const bool occupied = currentCloudOccupied(p);
+            if (!occupied && persistence_occlusion_aware_ &&
+                occludedFromSensor(range, std::atan2(local.y, local.x), seg_idx))
+            {
+                ++occluded;
+                continue;
+            }
             ++visible;
-            if (currentCloudOccupied(p)) ++still;
+            if (occupied) ++still;
+            if (occupied && background_subtraction_ && isBackground(p)) ++still_bg;
         }
 
+        if (persistence_debug_)
+        {
+            double fx = 0.0, fy = 0.0;
+            for (const auto& q : oldest.pts) { fx += q.x; fy += q.y; }
+            fx /= std::max<std::size_t>(1, oldest.pts.size());
+            fy /= std::max<std::size_t>(1, oldest.pts.size());
+            RCLCPP_INFO(get_logger(), "PERS t=%.2f id=%d pos=%.2f,%.2f ref_age=%.2f ref_shift=%.2f "
+                        "pts=%zu visible=%zu still=%zu still_bg=%zu occluded=%zu fp=%.2f,%.2f refc=%.2f,%.2f",
+                        stamp.seconds(), t.id, t.position.x, t.position.y, age,
+                        distWorld(oldest.center, t.position), oldest.pts.size(), visible, still,
+                        still_bg, occluded, fx, fy, oldest.center.x, oldest.center.y);
+        }
         if (visible < static_cast<std::size_t>(persistence_min_points_)) return;
 
         const double value = static_cast<double>(still) /
@@ -423,8 +562,24 @@ private:
         }
     }
 
+    bool isBackground(const Point2D& p) const
+    {
+        const auto it = bg_.find(cellKeyFor(cellIndexFor(p.x, bg_cell_), cellIndexFor(p.y, bg_cell_)));
+        return it != bg_.end() && it->second.hits >= bg_min_hits_ &&
+               it->second.last - it->second.first >= bg_min_time_;
+    }
+
     bool currentCloudOccupied(const Point2D& p) const
     {
+        // With background subtraction the grid holds only foreground points, so
+        // a wall next to a walking person no longer "occupies" the spot the person
+        // left; a footprint point lying on the background itself still counts.
+        if (background_subtraction_)
+        {
+            for (int dx = -bg_occupied_cells_; dx <= bg_occupied_cells_; ++dx)
+                for (int dy = -bg_occupied_cells_; dy <= bg_occupied_cells_; ++dy)
+                    if (isBackground(Point2D{p.x + dx * bg_cell_, p.y + dy * bg_cell_})) return true;
+        }
         const double r2 = occupancy_match_radius_ * occupancy_match_radius_;
         const int32_t cx = cellIndexFor(p.x, occupancy_match_radius_);
         const int32_t cy = cellIndexFor(p.y, occupancy_match_radius_);
@@ -454,6 +609,7 @@ private:
     {
         Footprint f;
         f.stamp = stamp;
+        f.center = t.position;
         const std::size_t step =
             std::max<std::size_t>(1, s.points.size() / footprint_points_);
         for (std::size_t i = 0; i < s.points.size(); i += step)
@@ -465,10 +621,117 @@ private:
 
         while (t.footprints.size() > 1 &&
                (stamp - t.footprints.front().stamp).seconds() >
-                   persistence_delay_ + persistence_keep_extra_)
+                   std::max(persistence_delay_ + persistence_keep_extra_,
+                            persistence_max_lookback_))
         {
             t.footprints.pop_front();
         }
+    }
+
+    int azimuthBin(double angle) const
+    {
+        const int n = static_cast<int>(range_bins_.size());
+        int b = static_cast<int>(std::floor((angle + M_PI) / occlusion_bin_));
+        return ((b % n) + n) % n;
+    }
+
+    void buildRangeImage(const std::vector<ScanPoint>& pts)
+    {
+        const int n = std::max(1, static_cast<int>(std::ceil(2.0 * M_PI / occlusion_bin_)));
+        range_bins_.assign(n, std::numeric_limits<float>::infinity());
+        owner_bins_.assign(n, -1);
+        for (const auto& p : pts)
+        {
+            const int b = azimuthBin(p.angle);
+            if (p.range < range_bins_[b]) range_bins_[b] = static_cast<float>(p.range);
+        }
+    }
+
+    void assignRangeOwners(const std::vector<Segment>& segments)
+    {
+        for (std::size_t j = 0; j < segments.size(); ++j)
+        {
+            for (const auto& p : segments[j].points)
+            {
+                const int b = azimuthBin(p.angle);
+                if (static_cast<float>(p.range) <= range_bins_[b]) owner_bins_[b] = static_cast<int>(j);
+            }
+        }
+    }
+
+    std::vector<ScanPoint> subtractBackground(const std::vector<ScanPoint>& pts,
+                                              const rclcpp::Time& stamp)
+    {
+        const double now = stamp.seconds();
+        std::vector<Point2D> people;
+        if (person_classification_)
+            for (const auto& t : tracks_)
+                if (t.is_person) people.push_back(predictTrackPosition(t, stamp));
+        const double excl2 = person_bg_exclusion_ * person_bg_exclusion_;
+        std::unordered_set<int64_t> hit;
+        hit.reserve(pts.size());
+        for (const auto& p : pts)
+        {
+            bool near_person = false;
+            for (const auto& q : people)
+            {
+                const double dx = p.x_world - q.x, dy = p.y_world - q.y;
+                if (dx * dx + dy * dy < excl2) { near_person = true; break; }
+            }
+            if (near_person) continue;
+            hit.insert(cellKeyFor(cellIndexFor(p.x_world, bg_cell_),
+                                  cellIndexFor(p.y_world, bg_cell_)));
+        }
+        for (const auto key : hit)
+        {
+            auto& c = bg_[key];
+            if (c.hits == 0) c.first = now;
+            ++c.hits;
+            c.last = now;
+        }
+        for (auto it = bg_.begin(); it != bg_.end();)
+        {
+            const BgCell& c = it->second;
+            if (c.last == now) { ++it; continue; }
+            bool forget = now - c.last > bg_forget_ || now < c.last;
+            if (!forget)
+            {
+                const int32_t cx = static_cast<int32_t>(it->first >> 32);
+                const int32_t cy = static_cast<int32_t>(it->first & 0xffffffff);
+                const Point2D local = world_to_sensor_.apply((cx + 0.5) * bg_cell_, (cy + 0.5) * bg_cell_);
+                const double r = std::hypot(local.x, local.y);
+                if (r < scan_range_max_use_ && !range_bins_.empty())
+                {
+                    const int n = static_cast<int>(range_bins_.size());
+                    const int b0 = azimuthBin(std::atan2(local.y, local.x));
+                    forget = true;
+                    for (int k = -occlusion_halfwidth_bins_; k <= occlusion_halfwidth_bins_ && forget; ++k)
+                        forget = range_bins_[((b0 + k) % n + n) % n] > r + bg_free_margin_;
+                }
+            }
+            it = forget ? bg_.erase(it) : std::next(it);
+        }
+        std::vector<ScanPoint> out;
+        out.reserve(pts.size());
+        for (const auto& p : pts)
+            if (!isBackground(Point2D{p.x_world, p.y_world})) out.push_back(p);
+        return out;
+    }
+
+    // Is a point at (range, angle) of the sensor hidden behind a nearer return
+    // that does not belong to segment `self`?
+    bool occludedFromSensor(double range, double angle, int self) const
+    {
+        if (range_bins_.empty()) return false;
+        const int n = static_cast<int>(range_bins_.size());
+        const int b0 = azimuthBin(angle);
+        for (int k = -occlusion_halfwidth_bins_; k <= occlusion_halfwidth_bins_; ++k)
+        {
+            const int b = ((b0 + k) % n + n) % n;
+            if (range_bins_[b] < range - occlusion_margin_ && owner_bins_[b] != self)
+                return true;
+        }
+        return false;
     }
 
     void buildCurrentGrid(const std::vector<ScanPoint>& pts)
@@ -632,6 +895,7 @@ private:
         out.r11 = 1.0 - 2.0 * (q.x * q.x + q.z * q.z);
         out.tx = tf.transform.translation.x;
         out.ty = tf.transform.translation.y;
+        out.tz = tf.transform.translation.z;
         return true;
     }
 
@@ -644,9 +908,10 @@ private:
 
         sensor_msgs::PointCloud2ConstIterator<float> it_x(*cloud_msg, "x");
         sensor_msgs::PointCloud2ConstIterator<float> it_y(*cloud_msg, "y");
+        sensor_msgs::PointCloud2ConstIterator<float> it_z(*cloud_msg, "z");
 
         int idx = 0;
-        for (; it_x != it_x.end(); ++it_x, ++it_y, ++idx)
+        for (; it_x != it_x.end(); ++it_x, ++it_y, ++it_z, ++idx)
         {
             const double x = static_cast<double>(*it_x);
             const double y = static_cast<double>(*it_y);
@@ -666,6 +931,7 @@ private:
             p.x_world = w.x;
             p.y_world = w.y;
             p.index = idx;
+            p.z = static_cast<double>(*it_z) + to_world.tz;
             pts.push_back(p);
         }
 
@@ -716,6 +982,38 @@ private:
         thickness = max_v - min_v;
     }
 
+    // A person is a narrow cluster reaching down near the floor and up to about
+    // the top of what the sensor can see at that range (its upper beam sets the
+    // ceiling: ~1 m at 2 m, ~1.5 m at 4 m), but not taller than a person.
+    bool personLike(const Segment& s) const
+    {
+        if (s.points.size() < static_cast<std::size_t>(person_min_points_)) return false;
+        if (s.extent < person_min_extent_ || s.extent > person_max_extent_) return false;
+        if (s.thickness > person_max_extent_ || s.thickness < person_min_thickness_) return false;
+        if (s.z_min > person_max_bottom_ || s.z_max > person_max_top_) return false;
+        const double visible_top = person_sensor_height_ + s.mean_range * std::tan(person_upper_fov_);
+        const double needed_top = std::min(person_top_cap_, visible_top - person_top_margin_);
+        return s.z_max >= needed_top;
+    }
+
+    // Only something that has walked is a person: door frames, wall ends and
+    // chair backs are person-shaped too, and a static one labelled a person
+    // would be published forever and keep the background from absorbing it.
+    void maybeLatchPerson(Track& t) const
+    {
+        if (!t.is_person && t.has_moved && t.person_hits >= person_confirm_hits_ &&
+            t.person_hits >= person_confirm_ratio_ * t.seen_frames)
+            t.is_person = true;
+    }
+
+    void updatePersonEvidence(Track& t, const Segment& s) const
+    {
+        ++t.seen_frames;
+        if (s.person_like) ++t.person_hits;
+        t.recent_like = ((t.recent_like << 1) | (s.person_like ? 1u : 0u)) & 0x3ffu;
+        maybeLatchPerson(t);
+    }
+
     void finalizeSegment(const std::vector<ScanPoint>& raw, std::vector<Segment>& out)
     {
         if (raw.size() < static_cast<std::size_t>(segment_min_points_))
@@ -734,6 +1032,10 @@ private:
 
         if (s.extent < segment_min_width_) { ++stat_rej_small_; return; }
         if (s.extent > segment_max_width_) { ++stat_rej_big_; return; }
+        s.z_min = std::numeric_limits<double>::infinity();
+        s.z_max = -std::numeric_limits<double>::infinity();
+        for (const auto& p : raw) { s.z_min = std::min(s.z_min, p.z); s.z_max = std::max(s.z_max, p.z); }
+        s.person_like = personLike(s);
         out.push_back(s);
     }
 
@@ -973,9 +1275,21 @@ private:
         for (std::size_t i = 0; i < tracks_.size(); ++i)
         {
             const Point2D assoc_ref = predictTrackPosition(tracks_[i], stamp);
+            const bool person = person_classification_ && tracks_[i].is_person;
+            double gate = max_association_distance_ + object_half_extent_;
+            if (person)
+                gate += person_gate_growth_ *
+                        std::min(std::max(0.0, (stamp - tracks_[i].last_stamp).seconds()),
+                                 person_track_timeout_);
 
             for (std::size_t j = 0; j < segments.size(); ++j)
             {
+                const bool continuous =
+                    (stamp - tracks_[i].last_stamp).seconds() <= person_assoc_continuity_;
+                if (person && !segments[j].person_like &&
+                    (!continuous || segments[j].extent > person_assoc_max_extent_)) continue;
+                const double seg_gate = (person && !segments[j].person_like)
+                    ? person_assoc_nonperson_gate_ : gate;
                 std::vector<Point2D> candidates_laser;
                 Point2D est_center;
                 if (estimateSegmentCenterLaser(segments[j], cloud_msg->header.frame_id,
@@ -991,7 +1305,7 @@ private:
                     if (!laserPointToWorld(cl, cloud_msg->header.frame_id, stamp, cw))
                         continue;
                     const double d = distWorld(cw, assoc_ref);
-                    if (d > max_association_distance_ + object_half_extent_)
+                    if (d > seg_gate)
                         continue;
                     if (d < best)
                     {
@@ -1077,6 +1391,30 @@ private:
         std::vector<geometry_msgs::msg::PoseStamped> poses;
     };
 
+    bool rawMovingVerdict(const Track& t) const
+    {
+        // Scenery, once proven, stays scenery.
+        if (t.confirmed_static) return false;
+
+        const MotionEvidence& ev = t.evidence;
+        if (!ev.valid) return false;
+        if (ev.speed < min_dynamic_speed_) return false;
+        if (ev.net_disp < dynamic_min_disp_ || ev.straightness < dynamic_min_straightness_) return false;
+        if (t.last_points < static_cast<std::size_t>(dynamic_min_points_)) return false;
+        if (t.last_range > dynamic_max_range_) return false;
+
+        // The decisive test: has the ground this object covered a moment ago
+        // actually cleared? A mover leaves; a structure the robot is merely
+        // driving past is still standing there however convincingly its
+        // visible slice appeared to slide. A verdict drawn from a short
+        // lookback has to be emphatic before it counts.
+        if (!t.has_persistence) return false;
+        const double threshold = (t.persistence_age >= persistence_delay_)
+                                     ? max_persistence_
+                                     : moving_persistence_;
+        return t.persistence <= threshold;
+    }
+
     TrackPrediction buildTrackPrediction(Track& t, const Point2D& origin,
                                          const rclcpp::Time& stamp, double horizon,
                                          const std_msgs::msg::Header& header)
@@ -1084,27 +1422,37 @@ private:
         TrackPrediction result;
         result.origin = origin;
 
-        // Scenery, once proven, stays scenery.
-        if (t.confirmed_static) return result;
-
-        const MotionEvidence& ev = t.evidence;
-        if (!ev.valid) return result;
-        if (ev.speed < min_dynamic_speed_) return result;
-
-        // The decisive test: has the ground this object covered a moment ago
-        // actually cleared? A mover leaves; a structure the robot is merely
-        // driving past is still standing there however convincingly its
-        // visible slice appeared to slide. A verdict drawn from a short
-        // lookback has to be emphatic before it counts.
-        if (!t.has_persistence) return result;
-        const double threshold = (t.persistence_age >= persistence_delay_)
-                                     ? max_persistence_
-                                     : moving_persistence_;
-        if (t.persistence > threshold) return result;
+        const bool raw = rawMovingVerdict(t);
+        if (raw)
+        {
+            ++t.dyn_streak;
+            t.nondyn_streak = 0;
+            t.last_vx = t.evidence.vx;
+            t.last_vy = t.evidence.vy;
+        }
+        else
+        {
+            ++t.nondyn_streak;
+            t.dyn_streak = 0;
+        }
+        if (t.confirmed_static)
+            t.dyn_confirmed = false;
+        else if (t.dyn_streak >= dynamic_confirm_cycles_)
+            t.dyn_confirmed = true;
+        else if (t.nondyn_streak > dynamic_hold_cycles_)
+            t.dyn_confirmed = false;
+        if (t.dyn_confirmed && !t.has_moved)
+        {
+            t.has_moved = true;
+            maybeLatchPerson(t);
+        }
+        const bool person = person_classification_ && t.is_person &&
+            (t.dyn_confirmed || __builtin_popcount(t.recent_like) >= person_static_min_like_);
+        if (!t.dyn_confirmed && !person) return result;
 
         result.dynamic = true;
-        result.vx = ev.vx;
-        result.vy = ev.vy;
+        result.vx = t.dyn_confirmed ? t.last_vx : 0.0;
+        result.vy = t.dyn_confirmed ? t.last_vy : 0.0;
 
         for (double time = 0.0; time <= horizon + 1e-6; time += prediction_dt_)
         {
@@ -1192,7 +1540,7 @@ private:
         marker.color.r = unit(t.persistence);
         marker.color.g = unit(t.evidence.straightness);
         marker.color.b = unit(t.evidence.net_disp / 2.0);
-        marker.color.a = 1.0;
+        marker.color.a = t.is_person ? 0.9f : 1.0f;   // 0.9 = classified as a person
 
         for (const auto& sp : seg.points)
         {
@@ -1278,7 +1626,8 @@ private:
     MissingOutcome handleTrackMissing(Track& t, const rclcpp::Time& stamp, Point2D& out_origin)
     {
         const double dt = (stamp - t.last_stamp).seconds();
-        const double allowed = std::max(track_timeout_, lost_track_prediction_time_);
+        double allowed = std::max(track_timeout_, lost_track_prediction_time_);
+        if (person_classification_ && t.is_person) allowed = std::max(allowed, person_track_timeout_);
 
         if (dt < 0.0 || dt > allowed)
             return MissingOutcome::EXPIRED;
@@ -1331,8 +1680,11 @@ private:
                 continue;
 
             Track& t = spawnTrack(center_world, stamp);
+            t.last_measurement = center_world;
             t.last_range = segments[j].mean_range;
             t.last_extent = segments[j].extent;
+            t.last_points = segments[j].points.size();
+            updatePersonEvidence(t, segments[j]);
             t.matched_this_cycle = true;
             pushMotionSample(t, center_world, stamp);
             pushFootprint(t, segments[j], stamp);
@@ -1366,10 +1718,11 @@ private:
                                    cloud_msg->header.frame_id))
             return;
 
-        buildCurrentGrid(valid_pts);
-
-
-        const auto segments = buildSegments(valid_pts);
+        buildRangeImage(valid_pts);
+        const auto fg_pts = background_subtraction_ ? subtractBackground(valid_pts, stamp) : valid_pts;
+        buildCurrentGrid(fg_pts);
+        const auto segments = buildSegments(fg_pts);
+        assignRangeOwners(segments);
 
         publishRawSegments(segments, stamp);
 
@@ -1404,7 +1757,19 @@ private:
             t.matched_this_cycle = true;
             t.last_range = segments[static_cast<std::size_t>(seg_idx)].mean_range;
             t.last_extent = segments[static_cast<std::size_t>(seg_idx)].extent;
+            t.last_points = segments[static_cast<std::size_t>(seg_idx)].points.size();
+            updatePersonEvidence(t, segments[static_cast<std::size_t>(seg_idx)]);
+            if (persistence_debug_)
+            {
+                const Segment& sg = segments[static_cast<std::size_t>(seg_idx)];
+                RCLCPP_INFO(get_logger(), "SEG t=%.2f id=%d pos=%.2f,%.2f n=%zu ext=%.2f thick=%.2f "
+                            "zmin=%.2f zmax=%.2f range=%.2f like=%d person=%d moved=%d",
+                            stamp.seconds(), t.id, t.position.x, t.position.y, sg.points.size(),
+                            sg.extent, sg.thickness, sg.z_min, sg.z_max, sg.mean_range,
+                            sg.person_like ? 1 : 0, t.is_person ? 1 : 0, t.has_moved ? 1 : 0);
+            }
             const Point2D measurement_world = assignment.track_measurement_world[i];
+            t.last_measurement = measurement_world;
 
             debug_array.markers.push_back(debugSegmentMarkerFor(
                 segments[static_cast<std::size_t>(seg_idx)], stamp, t.id, t));
@@ -1430,7 +1795,7 @@ private:
             pushMotionSample(t, measurement_world, stamp);
 
             pushFootprint(t, segments[static_cast<std::size_t>(seg_idx)], stamp);
-            updatePersistence(t, stamp);
+            updatePersistence(t, seg_idx, stamp);
 
             t.evidence = analyzeMotion(t, stamp);
         }
@@ -1496,13 +1861,18 @@ private:
             {
                 marker_array.markers.push_back(lineStripMarkerFor(pred, header, t.id));
                 velocity_array.markers.push_back(velocityMarkerFor(pred, stamp, t.id));
-                if (publish_agent_tf_)
+                if (publish_agent_tf_ && (stamp - t.last_stamp).seconds() <= agent_tf_max_unmatched_)
                 {
                     geometry_msgs::msg::TransformStamped tf;
                     tf.header = header;
                     tf.child_frame_id = agent_tf_prefix_ + std::to_string(t.id);
-                    tf.transform.translation.x = pred.origin.x;
-                    tf.transform.translation.y = pred.origin.y;
+                    // the latest measurement, not the alpha-beta position: that lags a
+                    // walker by 0.4-0.9 m, and a follower losing it at a door then
+                    // pursues from behind the corner it cannot see round
+                    const Point2D at = (agent_tf_use_measurement_ && t.matched_this_cycle)
+                        ? t.last_measurement : pred.origin;
+                    tf.transform.translation.x = at.x;
+                    tf.transform.translation.y = at.y;
                     const double yaw = std::atan2(pred.vy, pred.vx);
                     tf.transform.rotation.z = std::sin(yaw / 2.0);
                     tf.transform.rotation.w = std::cos(yaw / 2.0);
@@ -1712,6 +2082,8 @@ private:
     double persistence_delay_;
     double persistence_fast_delay_;
     double persistence_keep_extra_;
+    double persistence_min_shift_;
+    double persistence_max_lookback_;
     int persistence_min_points_;
     double persistence_smoothing_;
     int footprint_points_;
@@ -1721,6 +2093,52 @@ private:
     double moving_persistence_;
     PlanarTransform world_to_sensor_;
     std::unordered_map<int64_t, std::vector<Point2D>> current_grid_;
+    bool persistence_occlusion_aware_;
+    struct BgCell { double first{0.0}; double last{0.0}; int hits{0}; };
+    std::unordered_map<int64_t, BgCell> bg_;
+    bool background_subtraction_;
+    double bg_cell_;
+    double bg_min_time_;
+    int bg_min_hits_;
+    double bg_forget_;
+    double bg_free_margin_;
+    int bg_occupied_cells_;
+    int dynamic_confirm_cycles_;
+    int dynamic_hold_cycles_;
+    double agent_tf_max_unmatched_;
+    bool agent_tf_use_measurement_;
+    bool person_classification_;
+    double person_min_extent_;
+    double person_max_extent_;
+    double person_min_thickness_;
+    double person_max_bottom_;
+    double person_top_cap_;
+    double person_top_margin_;
+    double person_max_top_;
+    double person_sensor_height_;
+    double person_upper_fov_;
+    int person_min_points_;
+    int person_confirm_hits_;
+    double person_confirm_ratio_;
+    double person_track_timeout_;
+    double person_gate_growth_;
+    double person_bg_exclusion_;
+    double person_assoc_max_extent_;
+    double person_assoc_continuity_;
+    double person_assoc_nonperson_gate_;
+    int person_static_min_like_;
+    double dynamic_min_disp_;
+    double dynamic_min_straightness_;
+    int dynamic_min_points_;
+    double dynamic_max_range_;
+    bool persistence_debug_;
+    double occlusion_margin_;
+    double occlusion_bin_;
+    int occlusion_halfwidth_bins_;
+    // Nearest return per azimuth bin of the current scan (sensor frame) and the
+    // segment it belongs to (-1: no segment).
+    std::vector<float> range_bins_;
+    std::vector<int> owner_bins_;
 
     std::size_t stat_clusters_{0}, stat_rej_minpts_{0}, stat_rej_maxpts_{0};
     std::size_t stat_rej_small_{0}, stat_rej_big_{0};

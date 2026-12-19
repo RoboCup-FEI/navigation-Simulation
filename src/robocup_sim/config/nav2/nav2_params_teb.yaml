@@ -130,7 +130,9 @@ local_costmap:
       footprint: "[[0.28, 0.235], [0.28, -0.235], [-0.28, -0.235], [-0.28, 0.235]]"
       transform_tolerance: 0.2
       track_unknown_space: false
-      plugins: ["obstacle_layer", "people_filter_layer", "predicted_path_obstacle_layer", "inflation_layer", "social_layer"]
+      # predicted_path_obstacle_layer a social_layer docasne vypnute: robot ma ist
+      # tesne za sledovanym clovekom (person_follower)
+      plugins: ["obstacle_layer", "people_filter_layer", "inflation_layer"]
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: True
