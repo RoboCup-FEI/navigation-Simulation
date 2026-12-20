@@ -34,6 +34,8 @@ cd ~/lio_ws && source /opt/ros/jazzy/setup.bash && colcon build --cmake-args -DC
 
 Patch pridáva parametre `lio.kf.plane_thresh` a `lio.kf.robust_width` (menšia váha
 bodov, ktoré nesedia na rovine). Bez neho si Super-LIO postupne nakloní mapu.
+Výstup 200 Hz navyše po každom skene dopočíta všetky vzorky IMU (pôvodne ich
+preskočil a poloha pri náraze na chvíľu uskočila).
 Na jazde A → B → A (30 m) klesla najväčšia chyba z 17 na 3 cm. Šumy IMU v
 `config/lio/hesai_sim.yaml` platia pre simulované IMU, na robote ich treba zmeniť.
 Robot musí pri štarte pár sekúnd stáť.
@@ -74,8 +76,11 @@ stiahne postavu z internetu a Isaac potom potrebuje ~2 GB RAM navyše.
 - **Lokálna costmapa**: obstacle layer, `PeopleFilterLayer` a `SocialLayer`
   zo social_nav2 (sociálna zóna okolo človeka), `PredictedPathObstacleLayer`
   a inflácia.
-- **Nasledovanie** (`--follow`): `person_follower.py` posiela Nav2 ciele 1 m
-  od detegovaného človeka na spojnici s robotom.
+- **Nasledovanie** (`--follow`): `person_follower.py` posiela stopu človeka
+  priamo lokálnemu plánovaču (`follow_path`) a cez `/speed_limit` prispôsobuje
+  rýchlosť. Nastavená medzera od predku robota je 0.5 m pri chôdzi a 0.4 m
+  v stoji, v ostrých zákrutách krátko narastie. Vyžaduje prebuildovaný TEB
+  (`./run.sh --build`).
 
 ## Zmeny v tejto vetve
 

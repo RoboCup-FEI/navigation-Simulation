@@ -1,3 +1,25 @@
+diff --git a/src/super_lio/include/lio/ESKF.h b/src/super_lio/include/lio/ESKF.h
+index 1e07c22..3c4cc60 100644
+--- a/src/super_lio/include/lio/ESKF.h
++++ b/src/super_lio/include/lio/ESKF.h
+@@ -1,6 +1,8 @@
+ #ifndef ESKF_HPP_
+ #define ESKF_HPP_
+ 
++#include <deque>
++
+ #include "basic/alias.h"
+ #include "basic/Manifold.h"
+ #include "common/ds.h"
+@@ -116,7 +118,7 @@ private:
+   Options options_;
+ 
+   double  forward_time_ = -1;
+-  IMUData forward_last_imu_;
++  std::deque<IMUData> forward_imu_;
+   BASIC::SO3 fw_R_;
+   BASIC::V3 fw_p_ = BASIC::V3::Zero();
+   BASIC::V3 fw_v_ = BASIC::V3::Zero();
 diff --git a/src/super_lio/include/lio/params.h b/src/super_lio/include/lio/params.h
 index 18b80a9..34d90f2 100644
 --- a/src/super_lio/include/lio/params.h
@@ -11,6 +33,77 @@ index 18b80a9..34d90f2 100644
  
    /// submaps
    extern double g_submap_resolution;
+diff --git a/src/super_lio/src/lio/ESKF.cpp b/src/super_lio/src/lio/ESKF.cpp
+index f7a64d2..c7872d6 100644
+--- a/src/super_lio/src/lio/ESKF.cpp
++++ b/src/super_lio/src/lio/ESKF.cpp
+@@ -138,31 +138,36 @@ bool ESKF::Predict(const IMUData& imu, DynamicState& state_imu, DynamicState& st
+     return false;
+   }
+ 
++  // Update() moves the forward state back to the scan end, so the samples received since
++  // then are kept and integrated again one by one, not skipped in a single long step.
++  forward_imu_.push_back(imu);
++  while(forward_imu_.front().secs < imu.secs - 1.0) forward_imu_.pop_front();
++
+   /// first time predict
+   if(forward_time_ < 0){
+     forward_time_ = imu.secs;
+-    forward_last_imu_ = imu;
+     return false;
+   }
+ 
+-  double dt = imu.secs - forward_time_;
+-
+-  if(dt < 0 || dt > 0.2){
++  if(imu.secs < forward_time_ || imu.secs - forward_time_ > 0.2){
+     return false;
+   }
+ 
+-  V3 acc = 0.5 * (imu.acc + forward_last_imu_.acc);
+-  acc = imu_scale_ * acc;
+-  acc = acc - ba_;
+-  
+-  V3 gyr = 0.5 * (imu.gyr + forward_last_imu_.gyr) - bg_;
+-  V3 new_p = fw_p_ + fw_v_ * dt + 0.5 * (fw_R_.R() * acc) * dt * dt + 0.5 * g_ * dt * dt;
+-  V3 new_v = fw_v_ + fw_R_.R() * acc * dt + g_ * dt;
+-  SO3 new_R = fw_R_ * SO3::Exp(gyr , dt);
+-
+-  fw_R_ = new_R;
+-  fw_v_ = new_v;
+-  fw_p_ = new_p;
++  V3 acc = V3::Zero();
++  V3 gyr = V3::Zero();
++  for(std::size_t i = 0; i < forward_imu_.size(); ++i){
++    const IMUData& now = forward_imu_[i];
++    const IMUData& last = forward_imu_[i > 0 ? i - 1 : 0];
++    const double dt = now.secs - forward_time_;
++    if(dt <= 0 && i + 1 < forward_imu_.size()) continue;
++
++    acc = imu_scale_ * 0.5 * (now.acc + last.acc) - ba_;
++    gyr = 0.5 * (now.gyr + last.gyr) - bg_;
++    fw_p_ = fw_p_ + fw_v_ * dt + 0.5 * (fw_R_.R() * acc) * dt * dt + 0.5 * g_ * dt * dt;
++    fw_v_ = fw_v_ + fw_R_.R() * acc * dt + g_ * dt;
++    fw_R_ = fw_R_ * SO3::Exp(gyr, dt);
++    forward_time_ = now.secs;
++  }
+ 
+   state_imu.time = imu.secs;
+   state_imu.R = fw_R_.R_;
+@@ -170,11 +175,9 @@ bool ESKF::Predict(const IMUData& imu, DynamicState& state_imu, DynamicState& st
+   state_imu.v = fw_v_;
+   state_imu.w = gyr;
+   state_imu.a = acc;
+-  forward_time_ = imu.secs;
+-  forward_last_imu_ = imu;
+ 
+-  new_R.R_ = fw_R_.R_ * g_odom_robo.R_;
+-  new_p = fw_R_.R_ * ( - g_odom_robo.R_ * g_odom_robo.t_) + fw_p_;
++  const SO3 new_R(fw_R_.R_ * g_odom_robo.R_);
++  const V3 new_p = fw_R_.R_ * ( - g_odom_robo.R_ * g_odom_robo.t_) + fw_p_;
+   state_robot.time = imu.secs;
+   state_robot.R = new_R.R_;
+   state_robot.p = new_p;
 diff --git a/src/super_lio/src/lio/params.cpp b/src/super_lio/src/lio/params.cpp
 index 747ae8b..a575e84 100644
 --- a/src/super_lio/src/lio/params.cpp
