@@ -1,4 +1,7 @@
 [demo_2026-11-19.webm](https://github.com/user-attachments/assets/999debef-3e80-4632-90cf-dd568baf9424)
+
+*Staršie video z 19. 11. 2026, ešte bez Super-LIO, escortu a nového nasledovania.*
+
 # robocup_ws
 
 > Táto vetva je priamym pokračovaním Filipovej vetvy `ros2-jazzy-isaac-sim`.
@@ -21,8 +24,7 @@ zbuilduje pri prvom `./run.sh`.
 
 ### Super-LIO (len pre `--lio`)
 
-Samostatný workspace `~/lio_ws` (inak `LIO_WS`). Commit `2544fc1` má rovnaký
-algoritmus ako verzia na casterovi (`f89f48d`), mení len build súbory. Do
+Samostatný workspace `~/lio_ws` (inak `LIO_WS`). Do
 `~/lio_ws/src` treba aj balík `livox_ros_driver2` (stačia definície správ).
 
 ```bash
