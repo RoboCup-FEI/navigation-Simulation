@@ -1,0 +1,706 @@
+#usda 1.0
+(
+    doc = """Robot caster: vygenerovany robot (../generated) + lidar RoboSense Fairy
+(../assets/sensors) na lidar_link + Action Graphy (teleop, ROS 2).
+Upravuje sa v GUI. Vygenerovany subor sa sem len referencuje, takze
+import_robot.py ho moze prepisat bez straty tychto uprav."""
+    defaultPrim = "caster"
+    kilogramsPerUnit = 1
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Xform "caster" (
+    prepend references = @../generated/caster/caster.usda@
+    variants = {
+        string Physics = "physx"
+    }
+)
+{
+    # Trenie gumy hnacich kolies. Predvolene PhysX trenie 0.5 je malo: pri otacani
+    # na mieste, kym sa castery nenatocia, kolesa presmykovali.
+    def Scope "PhysicsMaterials"
+    {
+        def Material "drive_wheel_rubber" (
+            prepend apiSchemas = ["PhysicsMaterialAPI"]
+        )
+        {
+            float physics:dynamicFriction = 1.0
+            float physics:staticFriction = 1.0
+            float physics:restitution = 0
+        }
+    }
+
+    over "Geometry"
+    {
+        over "base_footprint"
+        {
+            over "base_link"
+            {
+                over "left_wheel" (
+                    prepend apiSchemas = ["MaterialBindingAPI"]
+                )
+                {
+                    rel material:binding:physics = </caster/PhysicsMaterials/drive_wheel_rubber> (
+                        bindMaterialAs = "weakerThanDescendants"
+                    )
+                }
+
+                over "right_wheel" (
+                    prepend apiSchemas = ["MaterialBindingAPI"]
+                )
+                {
+                    rel material:binding:physics = </caster/PhysicsMaterials/drive_wheel_rubber> (
+                        bindMaterialAs = "weakerThanDescendants"
+                    )
+                }
+
+                # RoboSense Fairy (kryt + RTX lidar + IMU) na frame lidar_link z URDF.
+                # Asset generuje make_lidar_asset.py, poziciu dava URDF (import_robot.py).
+                over "lidar_link"
+                {
+                    def Xform "robosense_fairy" (
+                        prepend references = @../assets/sensors/robosense_fairy.usda@
+                    )
+                    {
+                    }
+                }
+            }
+        }
+    }
+
+    def Scope "Graphs"
+    {
+        # Teleop z klavesnice: W/S dopredu/dozadu, A/D otacanie.
+        # Klavesy sa citaju len ked ma viewport fokus.
+        def OmniGraph "teleop"
+        {
+            token evaluationMode = "Automatic"
+            token evaluator:type = "execution"
+            token fabricCacheBacking = "StageWithoutHistory"
+            int2 fileFormatVersion = (1, 9)
+            token pipelineStage = "pipelineStageSimulation"
+
+            def OmniGraphNode "OnPlaybackTick"
+            {
+                token node:type = "omni.graph.action.OnPlaybackTick"
+                int node:typeVersion = 2
+                custom double outputs:deltaSeconds
+                custom double outputs:frame
+                custom uint outputs:tick (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                custom double outputs:time
+            }
+
+            def OmniGraphNode "W"
+            {
+                custom token inputs:key = "W"
+                token node:type = "omni.graph.nodes.ReadKeyboardState"
+                int node:typeVersion = 1
+                custom bool outputs:isPressed
+            }
+
+            def OmniGraphNode "S"
+            {
+                custom token inputs:key = "S"
+                token node:type = "omni.graph.nodes.ReadKeyboardState"
+                int node:typeVersion = 1
+                custom bool outputs:isPressed
+            }
+
+            def OmniGraphNode "A"
+            {
+                custom token inputs:key = "A"
+                token node:type = "omni.graph.nodes.ReadKeyboardState"
+                int node:typeVersion = 1
+                custom bool outputs:isPressed
+            }
+
+            def OmniGraphNode "D"
+            {
+                custom token inputs:key = "D"
+                token node:type = "omni.graph.nodes.ReadKeyboardState"
+                int node:typeVersion = 1
+                custom bool outputs:isPressed
+            }
+
+            def OmniGraphNode "ToDoubleW"
+            {
+                custom token inputs:value
+                prepend token inputs:value.connect = </caster/Graphs/teleop/W.outputs:isPressed>
+                token node:type = "omni.graph.nodes.ToDouble"
+                int node:typeVersion = 1
+                custom token outputs:converted
+            }
+
+            def OmniGraphNode "ToDoubleS"
+            {
+                custom token inputs:value
+                prepend token inputs:value.connect = </caster/Graphs/teleop/S.outputs:isPressed>
+                token node:type = "omni.graph.nodes.ToDouble"
+                int node:typeVersion = 1
+                custom token outputs:converted
+            }
+
+            def OmniGraphNode "ToDoubleA"
+            {
+                custom token inputs:value
+                prepend token inputs:value.connect = </caster/Graphs/teleop/A.outputs:isPressed>
+                token node:type = "omni.graph.nodes.ToDouble"
+                int node:typeVersion = 1
+                custom token outputs:converted
+            }
+
+            def OmniGraphNode "ToDoubleD"
+            {
+                custom token inputs:value
+                prepend token inputs:value.connect = </caster/Graphs/teleop/D.outputs:isPressed>
+                token node:type = "omni.graph.nodes.ToDouble"
+                int node:typeVersion = 1
+                custom token outputs:converted
+            }
+
+            # linear = (W - S) * ScaleLinear, angular = (A - D) * ScaleAngular
+            def OmniGraphNode "SubLinear"
+            {
+                custom token inputs:a
+                prepend token inputs:a.connect = </caster/Graphs/teleop/ToDoubleW.outputs:converted>
+                custom token inputs:b
+                prepend token inputs:b.connect = </caster/Graphs/teleop/ToDoubleS.outputs:converted>
+                token node:type = "omni.graph.nodes.Subtract"
+                int node:typeVersion = 2
+                custom token outputs:difference
+            }
+
+            def OmniGraphNode "SubAngular"
+            {
+                custom token inputs:a
+                prepend token inputs:a.connect = </caster/Graphs/teleop/ToDoubleA.outputs:converted>
+                custom token inputs:b
+                prepend token inputs:b.connect = </caster/Graphs/teleop/ToDoubleD.outputs:converted>
+                token node:type = "omni.graph.nodes.Subtract"
+                int node:typeVersion = 2
+                custom token outputs:difference
+            }
+
+            def OmniGraphNode "ScaleLinear"
+            {
+                custom double inputs:value = 1.0
+                token node:type = "omni.graph.nodes.ConstantDouble"
+                int node:typeVersion = 1
+            }
+
+            def OmniGraphNode "ScaleAngular"
+            {
+                custom double inputs:value = 1.5
+                token node:type = "omni.graph.nodes.ConstantDouble"
+                int node:typeVersion = 1
+            }
+
+            def OmniGraphNode "SpeedLinear"
+            {
+                custom token inputs:a
+                prepend token inputs:a.connect = </caster/Graphs/teleop/SubLinear.outputs:difference>
+                custom token inputs:b
+                prepend token inputs:b.connect = </caster/Graphs/teleop/ScaleLinear.inputs:value>
+                token node:type = "omni.graph.nodes.Multiply"
+                int node:typeVersion = 2
+                custom token outputs:product
+            }
+
+            def OmniGraphNode "SpeedAngular"
+            {
+                custom token inputs:a
+                prepend token inputs:a.connect = </caster/Graphs/teleop/SubAngular.outputs:difference>
+                custom token inputs:b
+                prepend token inputs:b.connect = </caster/Graphs/teleop/ScaleAngular.inputs:value>
+                token node:type = "omni.graph.nodes.Multiply"
+                int node:typeVersion = 2
+                custom token outputs:product
+            }
+
+            def OmniGraphNode "DifferentialController"
+            {
+                custom double inputs:angularVelocity
+                prepend double inputs:angularVelocity.connect = </caster/Graphs/teleop/SpeedAngular.outputs:product>
+                custom double inputs:dt
+                prepend double inputs:dt.connect = </caster/Graphs/teleop/OnPlaybackTick.outputs:deltaSeconds>
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </caster/Graphs/teleop/OnPlaybackTick.outputs:tick>
+                custom double inputs:linearVelocity
+                prepend double inputs:linearVelocity.connect = </caster/Graphs/teleop/SpeedLinear.outputs:product>
+                custom double inputs:maxAcceleration = 1.0
+                custom double inputs:maxAngularAcceleration = 3.0
+                custom double inputs:maxAngularSpeed = 1.5
+                custom double inputs:maxDeceleration = 2.0
+                custom double inputs:maxLinearSpeed = 1.0
+                custom double inputs:maxWheelSpeed
+                custom double inputs:wheelDistance = 0.56
+                custom double inputs:wheelRadius = 0.1665
+                token node:type = "isaacsim.robot.wheeled_robots.DifferentialController"
+                int node:typeVersion = 1
+                custom double[] outputs:velocityCommand
+            }
+
+            def OmniGraphNode "ArticulationController"
+            {
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </caster/Graphs/teleop/OnPlaybackTick.outputs:tick>
+                custom token[] inputs:jointNames = ["base_link_left_wheel", "base_link_right_wheel"]
+                custom rel inputs:targetPrim = </caster/Geometry/base_footprint/base_link> (
+                    customData = {
+                        dictionary omni = {
+                            dictionary graph = {
+                                string relType = "target"
+                            }
+                        }
+                    }
+                )
+                custom double[] inputs:velocityCommand
+                prepend double[] inputs:velocityCommand.connect = </caster/Graphs/teleop/DifferentialController.outputs:velocityCommand>
+                token node:type = "isaacsim.core.nodes.IsaacArticulationController"
+                int node:typeVersion = 1
+            }
+        }
+
+        # ROS 2 (vytvorene ROS 2 OmniGraphs nastrojmi Isaac Sim, upravuju sa v GUI):
+        #   ros_clock    /clock
+        #   ros_tf       TF base_link -> kolesa, castery, kolieska casterov, lidar_link
+        #                (kazdy link zvlast: s artikulaciou ako cielom by islo aj base_link -> base_link;
+        #                odom -> base_link publikuje LIO)
+        #   ros_lidar    /rslidar_points (PointCloud2, frame lidar_link)
+        #   ros_imu      /rslidar_imu (Imu, frame lidar_link), kazdy krok fyziky
+        def OmniGraph "ros_clock"
+        {
+            token evaluationMode = "Automatic"
+            token evaluator:type = "execution"
+            token fabricCacheBacking = "StageWithoutHistory"
+            int2 fileFormatVersion = (1, 9)
+            token pipelineStage = "pipelineStageSimulation"
+
+            def OmniGraphNode "OnPlaybackTick"
+            {
+                token node:type = "omni.graph.action.OnPlaybackTick"
+                int node:typeVersion = 2
+                custom double outputs:deltaSeconds
+                custom double outputs:frame
+                custom uint outputs:tick (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                custom double outputs:time
+            }
+
+            def OmniGraphNode "ReadSimTime"
+            {
+                custom uint64 inputs:referenceTimeDenominator
+                custom int64 inputs:referenceTimeNumerator
+                custom bool inputs:resetOnStop = 1
+                token node:type = "isaacsim.core.nodes.IsaacReadSimulationTime"
+                int node:typeVersion = 1
+                custom double outputs:simulationTime
+            }
+
+            def OmniGraphNode "PublishClock"
+            {
+                custom uint64 inputs:context
+                prepend uint64 inputs:context.connect = </caster/Graphs/ros_clock/Context.outputs:context>
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </caster/Graphs/ros_clock/OnPlaybackTick.outputs:tick>
+                custom string inputs:nodeNamespace
+                custom string inputs:qosProfile
+                custom uint64 inputs:queueSize
+                custom double inputs:timeStamp
+                prepend double inputs:timeStamp.connect = </caster/Graphs/ros_clock/ReadSimTime.outputs:simulationTime>
+                custom string inputs:topicName
+                token node:type = "isaacsim.ros2.bridge.ROS2PublishClock"
+                int node:typeVersion = 1
+            }
+
+            def OmniGraphNode "Context"
+            {
+                custom uchar inputs:domain_id
+                custom bool inputs:useDomainIDEnvVar
+                token node:type = "isaacsim.ros2.bridge.ROS2Context"
+                int node:typeVersion = 2
+                custom uint64 outputs:context
+            }
+        }
+
+        def OmniGraph "ros_tf"
+        {
+            token evaluationMode = "Automatic"
+            token evaluator:type = "execution"
+            token fabricCacheBacking = "StageWithoutHistory"
+            int2 fileFormatVersion = (1, 9)
+            token pipelineStage = "pipelineStageSimulation"
+
+            def OmniGraphNode "OnPlaybackTick"
+            {
+                token node:type = "omni.graph.action.OnPlaybackTick"
+                int node:typeVersion = 2
+                custom double outputs:deltaSeconds
+                custom double outputs:frame
+                custom uint outputs:tick (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                custom double outputs:time
+            }
+
+            def OmniGraphNode "Context"
+            {
+                custom uchar inputs:domain_id
+                custom bool inputs:useDomainIDEnvVar
+                token node:type = "isaacsim.ros2.bridge.ROS2Context"
+                int node:typeVersion = 2
+                custom uint64 outputs:context
+            }
+
+            def OmniGraphNode "ReadSimTime"
+            {
+                custom uint64 inputs:referenceTimeDenominator
+                custom int64 inputs:referenceTimeNumerator
+                custom bool inputs:resetOnStop = 1
+                token node:type = "isaacsim.core.nodes.IsaacReadSimulationTime"
+                int node:typeVersion = 1
+                custom double outputs:simulationTime
+            }
+
+            def OmniGraphNode "ComputeTFRobot"
+            {
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </caster/Graphs/ros_tf/OnPlaybackTick.outputs:tick>
+                custom rel inputs:parentPrim = </caster/Geometry/base_footprint/base_link> (
+                    customData = {
+                        dictionary omni = {
+                            dictionary graph = {
+                                string relType = "target"
+                            }
+                        }
+                    }
+                )
+                custom rel inputs:targetPrims = [
+                    </caster/Geometry/base_footprint/base_link/left_wheel>,
+                    </caster/Geometry/base_footprint/base_link/right_wheel>,
+                    </caster/Geometry/base_footprint/base_link/left_caster>,
+                    </caster/Geometry/base_footprint/base_link/left_caster/left_caster_wheel>,
+                    </caster/Geometry/base_footprint/base_link/right_caster>,
+                    </caster/Geometry/base_footprint/base_link/right_caster/right_caster_wheel>,
+                    </caster/Geometry/base_footprint/base_link/lidar_link>,
+                ] (
+                    customData = {
+                        dictionary omni = {
+                            dictionary graph = {
+                                string relType = "target"
+                            }
+                        }
+                    }
+                )
+                token node:type = "isaacsim.core.nodes.IsaacComputeTransformTree"
+                int node:typeVersion = 1
+                custom token[] outputs:childFrames
+                custom uint outputs:execOut (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                custom double4[] outputs:orientations
+                custom token[] outputs:parentFrames
+                custom double3[] outputs:translations
+            }
+
+            def OmniGraphNode "TFRobot"
+            {
+                custom token[] inputs:childFrames
+                prepend token[] inputs:childFrames.connect = </caster/Graphs/ros_tf/ComputeTFRobot.outputs:childFrames>
+                custom uint64 inputs:context
+                prepend uint64 inputs:context.connect = </caster/Graphs/ros_tf/Context.outputs:context>
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </caster/Graphs/ros_tf/ComputeTFRobot.outputs:execOut>
+                custom string inputs:nodeNamespace = ""
+                custom double4[] inputs:orientations
+                prepend double4[] inputs:orientations.connect = </caster/Graphs/ros_tf/ComputeTFRobot.outputs:orientations>
+                custom token[] inputs:parentFrames
+                prepend token[] inputs:parentFrames.connect = </caster/Graphs/ros_tf/ComputeTFRobot.outputs:parentFrames>
+                custom rel inputs:parentPrim (
+                    customData = {
+                        dictionary omni = {
+                            dictionary graph = {
+                                string relType = "target"
+                            }
+                        }
+                    }
+                )
+                custom string inputs:qosProfile
+                custom uint64 inputs:queueSize
+                custom bool inputs:staticPublisher
+                custom rel inputs:targetPrims (
+                    customData = {
+                        dictionary omni = {
+                            dictionary graph = {
+                                string relType = "target"
+                            }
+                        }
+                    }
+                )
+                custom double inputs:timeStamp
+                prepend double inputs:timeStamp.connect = </caster/Graphs/ros_tf/ReadSimTime.outputs:simulationTime>
+                custom string inputs:topicName = "/tf"
+                custom double3[] inputs:translations
+                prepend double3[] inputs:translations.connect = </caster/Graphs/ros_tf/ComputeTFRobot.outputs:translations>
+                token node:type = "isaacsim.ros2.bridge.ROS2PublishTransformTree"
+                int node:typeVersion = 1
+            }
+        }
+
+        def OmniGraph "ros_lidar"
+        {
+            token evaluationMode = "Automatic"
+            token evaluator:type = "execution"
+            token fabricCacheBacking = "StageWithoutHistory"
+            int2 fileFormatVersion = (1, 9)
+            token pipelineStage = "pipelineStageSimulation"
+
+            def OmniGraphNode "OnPlaybackTick"
+            {
+                token node:type = "omni.graph.action.OnPlaybackTick"
+                int node:typeVersion = 2
+                custom double outputs:deltaSeconds
+                custom double outputs:frame
+                custom uint outputs:tick (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                custom double outputs:time
+            }
+
+            def OmniGraphNode "Context"
+            {
+                custom uchar inputs:domain_id
+                custom bool inputs:useDomainIDEnvVar
+                token node:type = "isaacsim.ros2.bridge.ROS2Context"
+                int node:typeVersion = 2
+                custom uint64 outputs:context
+            }
+
+            def OmniGraphNode "RunOnce"
+            {
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </caster/Graphs/ros_lidar/OnPlaybackTick.outputs:tick>
+                token node:type = "isaacsim.core.nodes.OgnIsaacRunOneSimulationFrame"
+                int node:typeVersion = 1
+                custom uint outputs:step (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+            }
+
+            def OmniGraphNode "RenderProduct"
+            {
+                custom rel inputs:cameraPrim = </caster/Geometry/base_footprint/base_link/lidar_link/robosense_fairy/lidar> (
+                    customData = {
+                        dictionary omni = {
+                            dictionary graph = {
+                                string relType = "target"
+                            }
+                        }
+                    }
+                )
+                custom bool inputs:enabled
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </caster/Graphs/ros_lidar/RunOnce.outputs:step>
+                custom uint inputs:height
+                custom rel inputs:renderProductPrim (
+                    customData = {
+                        dictionary omni = {
+                            dictionary graph = {
+                                string relType = "target"
+                            }
+                        }
+                    }
+                )
+                custom uint inputs:width
+                token node:type = "isaacsim.core.nodes.IsaacCreateRenderProduct"
+                int node:typeVersion = 3
+                custom uint outputs:execOut (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                custom token outputs:renderProductPath
+            }
+
+            def OmniGraphNode "PointCloudPublish"
+            {
+                custom uint64 inputs:context
+                prepend uint64 inputs:context.connect = </caster/Graphs/ros_lidar/Context.outputs:context>
+                custom bool inputs:enabled
+                custom bool inputs:enableObjectIdMap
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </caster/Graphs/ros_lidar/RenderProduct.outputs:execOut>
+                custom string inputs:frameId = "lidar_link"
+                custom uint inputs:frameSkipCount
+                custom bool inputs:fullScan
+                custom string inputs:nodeNamespace = ""
+                custom string inputs:objectIdMapTopicName
+                custom string inputs:qosProfile
+                custom uint64 inputs:queueSize
+                custom token inputs:renderProductPath
+                prepend token inputs:renderProductPath.connect = </caster/Graphs/ros_lidar/RenderProduct.outputs:renderProductPath>
+                custom bool inputs:resetSimulationTimeOnStop
+                custom token[] inputs:selectedMetadata
+                custom bool inputs:showDebugView
+                custom string inputs:topicName = "/rslidar_points"
+                custom token inputs:type = "point_cloud" (
+                    allowedTokens = ["laser_scan", "point_cloud"]
+                )
+                custom bool inputs:useSystemTime
+                token node:type = "isaacsim.ros2.bridge.ROS2RtxLidarHelper"
+                int node:typeVersion = 3
+            }
+        }
+
+        def OmniGraph "ros_imu"
+        {
+            token evaluationMode = "Automatic"
+            token evaluator:type = "execution"
+            token fabricCacheBacking = "StageWithoutHistory"
+            int2 fileFormatVersion = (1, 9)
+            token pipelineStage = "pipelineStageOnDemand"
+
+            def OmniGraphNode "OnPhysicsStep"
+            {
+                token node:type = "isaacsim.core.nodes.OnPhysicsStep"
+                int node:typeVersion = 1
+                custom double outputs:deltaSimulationTime
+                custom double outputs:deltaSystemTime
+                custom uint outputs:step (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+            }
+
+            def OmniGraphNode "Context"
+            {
+                custom uchar inputs:domain_id
+                custom bool inputs:useDomainIDEnvVar
+                token node:type = "isaacsim.ros2.bridge.ROS2Context"
+                int node:typeVersion = 2
+                custom uint64 outputs:context
+            }
+
+            def OmniGraphNode "ReadSimTime"
+            {
+                custom uint64 inputs:referenceTimeDenominator
+                custom int64 inputs:referenceTimeNumerator
+                custom bool inputs:resetOnStop = 1
+                token node:type = "isaacsim.core.nodes.IsaacReadSimulationTime"
+                int node:typeVersion = 1
+                custom double outputs:simulationTime
+            }
+
+            def OmniGraphNode "ReadImu"
+            {
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </caster/Graphs/ros_imu/OnPhysicsStep.outputs:step>
+                custom rel inputs:imuPrim = </caster/Geometry/base_footprint/base_link/lidar_link/robosense_fairy/imu> (
+                    customData = {
+                        dictionary omni = {
+                            dictionary graph = {
+                                string relType = "target"
+                            }
+                        }
+                    }
+                )
+                custom bool inputs:readGravity = 1
+                custom bool inputs:useLatestData
+                token node:type = "isaacsim.sensors.physics.IsaacReadIMU"
+                int node:typeVersion = 1
+                custom vector3d outputs:angVel
+                custom uint outputs:execOut (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                custom vector3d outputs:linAcc
+                custom quatd outputs:orientation
+                custom float outputs:sensorTime
+            }
+
+            def OmniGraphNode "PublishImu"
+            {
+                custom vector3d inputs:angularVelocity
+                prepend vector3d inputs:angularVelocity.connect = </caster/Graphs/ros_imu/ReadImu.outputs:angVel>
+                custom uint64 inputs:context
+                prepend uint64 inputs:context.connect = </caster/Graphs/ros_imu/Context.outputs:context>
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </caster/Graphs/ros_imu/ReadImu.outputs:execOut>
+                custom string inputs:frameId = "lidar_link"
+                custom vector3d inputs:linearAcceleration
+                prepend vector3d inputs:linearAcceleration.connect = </caster/Graphs/ros_imu/ReadImu.outputs:linAcc>
+                custom string inputs:nodeNamespace
+                custom quatd inputs:orientation
+                prepend quatd inputs:orientation.connect = </caster/Graphs/ros_imu/ReadImu.outputs:orientation>
+                custom bool inputs:publishAngularVelocity
+                custom bool inputs:publishLinearAcceleration
+                custom bool inputs:publishOrientation
+                custom string inputs:qosProfile
+                custom uint64 inputs:queueSize
+                custom double inputs:timeStamp
+                prepend double inputs:timeStamp.connect = </caster/Graphs/ros_imu/ReadSimTime.outputs:simulationTime>
+                custom string inputs:topicName = "/rslidar_imu"
+                token node:type = "isaacsim.ros2.bridge.ROS2PublishImu"
+                int node:typeVersion = 1
+            }
+        }
+    }
+}

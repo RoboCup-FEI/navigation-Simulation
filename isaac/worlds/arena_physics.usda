@@ -1,0 +1,813 @@
+#usda 1.0
+(
+    defaultPrim = "arena"
+    doc = "Arena: RoboCup HCC arena (worlds/robocup_arena) scaled to metres, Z up, centred on the origin with the floor at z=0, plus colliders, lights and ground. Edited in the GUI."
+    kilogramsPerUnit = 1
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Xform "arena"
+{
+    def Xform "environment"
+    {
+        float3 xformOp:rotateXYZ = (90, 0, 0)
+        float3 xformOp:scale = (0.01, 0.01, 0.01)
+        double3 xformOp:translate = (-34.55171889323623, -28.937886544960286, 0.013348227520277601)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+
+        def "asset" (
+            prepend references = @./robocup_arena/2026_09_01_RoboCup_HCC_Arena_V1.usd@
+        )
+        {
+            over "CT"
+            {
+                over "Door_09"
+                {
+                    over "Mesh_019" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+                }
+
+                over "NAEOTOM_Alpha"
+                {
+                    over "dots_map"
+                    {
+                        over "Mesh_015" (
+                            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                        )
+                        {
+                            uniform token physics:approximation = "none"
+                        }
+                    }
+
+                    over "MPT_Vitus__2749_"
+                    {
+                        over "node__001"
+                        {
+                            over "Mesh" (
+                                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                            )
+                            {
+                                uniform token physics:approximation = "none"
+                            }
+
+                            over "node_"
+                            {
+                                over "Mesh_001" (
+                                    prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                                )
+                                {
+                                    uniform token physics:approximation = "none"
+                                }
+
+                                over "node_"
+                                {
+                                    over "Mesh_002" (
+                                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                                    )
+                                    {
+                                        uniform token physics:approximation = "none"
+                                    }
+
+                                    over "node_"
+                                    {
+                                        over "Mesh_003" (
+                                            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                                        )
+                                        {
+                                            uniform token physics:approximation = "none"
+                                        }
+
+                                        over "node__001"
+                                        {
+                                            over "Mesh_004" (
+                                                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                                            )
+                                            {
+                                                uniform token physics:approximation = "none"
+                                            }
+
+                                            over "node_"
+                                            {
+                                                over "Mesh_005" (
+                                                    prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                                                )
+                                                {
+                                                    uniform token physics:approximation = "none"
+                                                }
+
+                                                over "node_"
+                                                {
+                                                    over "Mesh_006" (
+                                                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                                                    )
+                                                    {
+                                                        uniform token physics:approximation = "none"
+                                                    }
+
+                                                    over "node_"
+                                                    {
+                                                        over "Mesh_007" (
+                                                            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                                                        )
+                                                        {
+                                                            uniform token physics:approximation = "none"
+                                                        }
+
+                                                        over "node_"
+                                                        {
+                                                            over "Mesh_008" (
+                                                                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                                                            )
+                                                            {
+                                                                uniform token physics:approximation = "none"
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    over "NAEOTOM_Alpha_Model"
+                    {
+                        over "Mesh_009" (
+                            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                        )
+                        {
+                            uniform token physics:approximation = "none"
+                        }
+
+                        over "node_1_1_Subtitle_With_myExam_Companion"
+                        {
+                            over "Mesh_010" (
+                                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                            )
+                            {
+                                uniform token physics:approximation = "none"
+                            }
+                        }
+
+                        over "node_1_NAEOTOM_Alpha"
+                        {
+                            over "Mesh_011" (
+                                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                            )
+                            {
+                                uniform token physics:approximation = "none"
+                            }
+                        }
+
+                        over "node_2_Bildschirm"
+                        {
+                            over "Mesh_012" (
+                                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                            )
+                            {
+                                uniform token physics:approximation = "none"
+                            }
+                        }
+
+                        over "node_3_Sidetitle_Quantum_Technology"
+                        {
+                            over "Mesh_013" (
+                                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                            )
+                            {
+                                uniform token physics:approximation = "none"
+                            }
+                        }
+
+                        over "node_4_SH_Logo"
+                        {
+                            over "Mesh_014" (
+                                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                            )
+                            {
+                                uniform token physics:approximation = "none"
+                            }
+                        }
+                    }
+                }
+
+                over "PC_Table"
+                {
+                    over "Mesh_016" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+
+                    over "node__003"
+                    {
+                        over "Mesh_017" (
+                            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                        )
+                        {
+                            uniform token physics:approximation = "none"
+                        }
+                    }
+
+                    over "node__002"
+                    {
+                        over "Mesh_018" (
+                            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                        )
+                        {
+                            uniform token physics:approximation = "none"
+                        }
+                    }
+                }
+            }
+
+            over "Storage"
+            {
+                over "Cabinet"
+                {
+                    over "Mesh_021" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+                }
+
+                over "Cabinet_2"
+                {
+                    over "Mesh_022" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+                }
+
+                over "Door_01"
+                {
+                    over "Mesh_023" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+                }
+            }
+
+            over "OR"
+            {
+                over "Artis_Basic_Table"
+                {
+                    over "node__3"
+                    {
+                        over "Mesh_035" (
+                            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                        )
+                        {
+                            uniform token physics:approximation = "none"
+                        }
+
+                        over "node__4"
+                        {
+                            over "Mesh_036" (
+                                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                            )
+                            {
+                                uniform token physics:approximation = "none"
+                            }
+
+                            over "node__4"
+                            {
+                                over "node__0_4_8_12"
+                                {
+                                    over "Mesh_037" (
+                                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                                    )
+                                    {
+                                        uniform token physics:approximation = "none"
+                                    }
+                                }
+
+                                over "node__3_7_11_15"
+                                {
+                                    over "Mesh_038" (
+                                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                                    )
+                                    {
+                                        uniform token physics:approximation = "none"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                over "Bin"
+                {
+                    over "Mesh_039" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+                }
+
+                over "CIARTIC_Move"
+                {
+                    over "node_"
+                    {
+                        over "Mesh_024" (
+                            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                        )
+                        {
+                            uniform token physics:approximation = "none"
+                        }
+
+                        over "node__2"
+                        {
+                            over "Mesh_025" (
+                                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                            )
+                            {
+                                uniform token physics:approximation = "none"
+                            }
+
+                            over "node__2"
+                            {
+                                over "Mesh_026" (
+                                    prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                                )
+                                {
+                                    uniform token physics:approximation = "none"
+                                }
+
+                                over "node__2"
+                                {
+                                    over "Mesh_027" (
+                                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                                    )
+                                    {
+                                        uniform token physics:approximation = "none"
+                                    }
+
+                                    over "node_"
+                                    {
+                                        over "Mesh_028" (
+                                            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                                        )
+                                        {
+                                            uniform token physics:approximation = "none"
+                                        }
+                                    }
+                                }
+                            }
+
+                            over "node__2_1"
+                            {
+                                over "Mesh_029" (
+                                    prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                                )
+                                {
+                                    uniform token physics:approximation = "none"
+                                }
+
+                                over "node__2"
+                                {
+                                    over "Mesh_030" (
+                                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                                    )
+                                    {
+                                        uniform token physics:approximation = "none"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                over "CIARTIC_Trolly_Monitor_System"
+                {
+                    over "node__2"
+                    {
+                        over "Mesh_031" (
+                            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                        )
+                        {
+                            uniform token physics:approximation = "none"
+                        }
+
+                        over "node__3"
+                        {
+                            over "Mesh_032" (
+                                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                            )
+                            {
+                                uniform token physics:approximation = "none"
+                            }
+
+                            over "node__3"
+                            {
+                                over "Mesh_033" (
+                                    prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                                )
+                                {
+                                    uniform token physics:approximation = "none"
+                                }
+                            }
+                        }
+
+                        over "Siemens_Healthineers_Logo_512x128"
+                        {
+                            over "Mesh_034" (
+                                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                            )
+                            {
+                                uniform token physics:approximation = "none"
+                            }
+                        }
+                    }
+                }
+
+                over "Door_10"
+                {
+                    over "Mesh_040" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+                }
+            }
+
+            over "Hall"
+            {
+                over "Bed"
+                {
+                    over "Mesh_042" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+                }
+            }
+
+            over "Lab"
+            {
+                over "Cabinets"
+                {
+                    over "Hanging"
+                    {
+                        over "Mesh_045" (
+                            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                        )
+                        {
+                            uniform token physics:approximation = "none"
+                        }
+
+                        over "node__021"
+                        {
+                            over "Mesh_046" (
+                                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                            )
+                            {
+                                uniform token physics:approximation = "none"
+                            }
+
+                            over "node__022"
+                            {
+                                over "Mesh_047" (
+                                    prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                                )
+                                {
+                                    uniform token physics:approximation = "none"
+                                }
+                            }
+                        }
+
+                        over "node__0"
+                        {
+                            over "Mesh_048" (
+                                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                            )
+                            {
+                                uniform token physics:approximation = "none"
+                            }
+                        }
+                    }
+
+                    over "Lower"
+                    {
+                        over "Mesh_043" (
+                            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                        )
+                        {
+                            uniform token physics:approximation = "none"
+                        }
+
+                        over "node__013"
+                        {
+                            over "Mesh_044" (
+                                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                            )
+                            {
+                                uniform token physics:approximation = "none"
+                            }
+                        }
+                    }
+                }
+
+                over "Door_03"
+                {
+                    over "Mesh_049" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+                }
+            }
+
+            over "Changing_room"
+            {
+                over "Bench"
+                {
+                    over "Mesh_050" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+                }
+
+                over "Door_07"
+                {
+                    over "Mesh_052" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+                }
+
+                over "Door_08"
+                {
+                    over "Mesh_053" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+                }
+
+                over "WallHanger"
+                {
+                    over "Mesh_051" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+                }
+            }
+
+            over "Office"
+            {
+                over "Chair"
+                {
+                    over "Mesh_055" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+                }
+
+                over "Door_06"
+                {
+                    over "Mesh_054" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+                }
+
+                over "Stool"
+                {
+                    over "Mesh_056" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+                }
+            }
+
+            over "Reception"
+            {
+                over "Chair_2"
+                {
+                    over "Mesh_058" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+                }
+
+                over "Chair_3"
+                {
+                    over "Mesh_059" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+                }
+
+                over "Chair_4"
+                {
+                    over "Mesh_060" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+                }
+
+                over "Chair_5"
+                {
+                    over "Mesh_061" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+                }
+
+                over "Door_02"
+                {
+                    over "Mesh_063" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+                }
+
+                over "Door_04"
+                {
+                    over "Mesh_064" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+                }
+
+                over "Door_05"
+                {
+                    over "Mesh_065" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+                }
+
+                over "Reception_desk"
+                {
+                    over "Mesh_057" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+                }
+
+                over "Table"
+                {
+                    over "Mesh_062" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+                }
+            }
+
+            over "Rooms"
+            {
+                over "Ceiling"
+                {
+                    token visibility = "invisible"
+
+                    over "Mesh_066" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+                }
+
+                over "Floor"
+                {
+                    over "Mesh_067" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "none"
+                    }
+                }
+
+                over "Walls"
+                {
+                    over "Frames"
+                    {
+                        over "Mesh_068" (
+                            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                        )
+                        {
+                            uniform token physics:approximation = "none"
+                        }
+                    }
+
+                    over "Walls_2"
+                    {
+                        over "Mesh_070" (
+                            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                        )
+                        {
+                            uniform token physics:approximation = "none"
+                        }
+                    }
+
+                    over "WallsTop"
+                    {
+                        over "Mesh_069" (
+                            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                        )
+                        {
+                            uniform token physics:approximation = "none"
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    def Scope "environment_colliders"
+    {
+        def Cube "box_0" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            uniform token purpose = "guide"
+            float3 xformOp:scale = (0.12780559, 1.0000094, 1.1300001)
+            double3 xformOp:translate = (-0.37800225336264376, 3.2695292695717137, 1.1433481970389285)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "box_1" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            uniform token purpose = "guide"
+            float3 xformOp:scale = (0.12780404, 0.7500053, 1.1300079)
+            double3 xformOp:translate = (-0.3780135375744834, -2.3904971542098123, 1.1433481881812062)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+    }
+
+    def DomeLight "DomeLight"
+    {
+        float inputs:intensity = 800
+    }
+
+    def DistantLight "Sun"
+    {
+        float inputs:intensity = 2000
+        float3 xformOp:rotateXYZ = (30, 20, 0)
+        uniform token[] xformOpOrder = ["xformOp:rotateXYZ"]
+    }
+
+    def Cube "ground" (
+        prepend apiSchemas = ["PhysicsCollisionAPI"]
+    )
+    {
+        color3f[] primvars:displayColor = [(0.6, 0.6, 0.6)]
+        float3 xformOp:scale = (25, 25, 0.05)
+        double3 xformOp:translate = (0, 0, -0.05)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+}
+

@@ -1,0 +1,40 @@
+# RoboSense Fairy (96-beam), parameters for isaac/make_lidar_asset.py.
+# Datasheet: https://www.robosense.ai/en/rslidar/Fairy
+#   360 x 32 deg FOV, 96/48 beams, 0.25 deg x 0.33 deg resolution (96-beam),
+#   150 m max range, 0.5 cm (1 sigma) precision, phi 75 x H 70 mm, < 350 g, integrated IMU.
+# The asset origin is the measurement origin of the lidar (= lidar_link in the URDF).
+# Topics and frame ids are set in the Action Graphs in isaac/robot/caster.usda, not here.
+
+lidar:
+  scan_type: ROTARY
+  rotation_direction: CW
+  scan_rate_hz: 10.
+  horizontal_resolution_deg: 0.25
+
+  channels:
+    count: 96
+    elevation_min_deg: -16.
+    elevation_max_deg: 16.
+
+  near_range_m: 0.1              # dead zone
+  range_offset_m: 0.05           # rays start outside the housing (radius 37.5 mm)
+  far_range_m: 150.
+  min_reflectance: 0.1
+  min_reflectance_range_m: 80.
+  range_accuracy_m: 0.005        # datasheet: 0.5 cm (1 sigma)
+  range_resolution_m: 0.005
+  max_returns: 1                 # 1 = strongest return
+
+imu: true                        # built-in IMU, placed at the asset origin
+
+# Visual model (no CAD is published, so it is built from the datasheet size).
+# Cylinder phi 75 x 70 mm: base, optical window band, top cap. Heights from the bottom of
+# the housing. The window band position and the optical centre are estimates.
+housing:
+  diameter_m: 0.075
+  height_m: 0.070
+  window_bottom_m: 0.020
+  window_top_m: 0.055
+  optical_center_m: 0.0375       # measurement origin height above the bottom of the housing
+  body_color: [0.78, 0.79, 0.80]
+  window_color: [0.03, 0.03, 0.04]

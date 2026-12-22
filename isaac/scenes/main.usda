@@ -1,0 +1,37 @@
+#usda 1.0
+(
+    doc = """Scena: arena (../worlds/arena_physics.usda) + fyzika + robot caster
+(../robot/caster.usda, s lidarom a Action Graphmi) na spawn pozicii. Upravuje sa v GUI.
+Obe su referencie: po import_robot.py / make_lidar_asset.py sa zmena prejavi sama."""
+    kilogramsPerUnit = 1
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Xform "arena" (
+    prepend references = @../worlds/arena_physics.usda@
+)
+{
+}
+
+def PhysicsScene "PhysicsScene" (
+    prepend apiSchemas = ["PhysxSceneAPI"]
+)
+{
+    vector3f physics:gravityDirection = (0, 0, -1)
+    float physics:gravityMagnitude = 9.81
+}
+
+# Koren robota je base_footprint (zem pod osou kolies). Kolesa aj castery
+# sa ho dotykaju zospodu, spawn 1 cm nad zemou len aby nezacinali v kontakte.
+# Spawn v miestnosti Reception: stred areny (0, 0) je v stene, tu je okolo
+# podorysu robota aspon 1 m volneho miesta (overene PhysX overlap testom).
+def "caster" (
+    prepend references = @../robot/caster.usda@
+)
+{
+    double3 xformOp:translate = (5.25, 0.5, 0.01)
+    quatf xformOp:orient = (1, 0, 0, 0)
+    float3 xformOp:scale = (1, 1, 1)
+    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+}
