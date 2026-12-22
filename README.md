@@ -4,7 +4,8 @@
 > Táto vetva je priamym pokračovaním Filipovej vetvy `ros2-jazzy-isaac-sim`.
 
 Simulácia robota MRVK „shoddy“ v Isaac Sim, v aréne RoboCup@Home HCC alebo
-v prázdnom svete, s Nav2, predikciou prekážok a nasledovaním človeka.
+v prázdnom svete, s Nav2, lokalizáciou zo Super-LIO, predikciou prekážok,
+nasledovaním a sprevádzaním človeka.
 ROS 2 Jazzy · Isaac Sim 6.2 · Ubuntu 24.04
 
 ## Inštalácia
@@ -49,6 +50,9 @@ Robot musí pri štarte pár sekúnd stáť.
 ./run.sh --lio                    # + Nav2 a SLAM, odometria zo Super-LIO, ciele v map
 ./run.sh --predictor              # + segmentácia zeme a predictor prekážok
 ./run.sh --world empty --person "2,-5 12,-5 12,5 2,5" --person-speed 0.8 --follow
+./run.sh --lio --follow --person arena --spawn-behind 1.0 --person-speed 0.7
+./run.sh --lio --escort --x 8.853 --y -0.187 --yaw 3.133 \
+         --escort-goal "3.5,1.2 3.3,3.1 -1.929,2.481,3.008"
 ./run.sh --model v1 | --headless | --x 2 --y -1 --yaw 1.57 | --build
 ```
 
@@ -56,6 +60,14 @@ Robot musí pri štarte pár sekúnd stáť.
 stranu. ROS ide cez Fast DDS, na prezeranie tém z vlastného terminálu treba
 `export RMW_IMPLEMENTATION=rmw_fastrtps_cpp`. Prvé spustenie s `--person`
 stiahne postavu z internetu a Isaac potom potrebuje ~2 GB RAM navyše.
+
+`--follow` a `--escort` zapnú aj Nav2 a predictor a dajú sa kombinovať s `--lio`.
+**Nasledovanie a sprevádzanie sú zatiaľ beta verzie:** nie sú plne otestované
+a nemajú action server, zapínajú sa len pri štarte.
+Escort v aréne potrebuje medzibody cez dvere (pozri [Známe obmedzenia](#známe-obmedzenia)).
+
+Posielanie cieľov cez `/navigate_to_pose` z iného programu (napr. pre AI&HMI)
+popisuje [docs/navigate_to_pose.md](docs/navigate_to_pose.md).
 
 ## Čo beží
 
@@ -73,14 +85,22 @@ stiahne postavu z internetu a Isaac potom potrebuje ~2 GB RAM navyše.
   `dynamic_obstacle_predictor` (`src/obstacle_predictor`). Predictor sleduje
   pohybujúce sa objekty, publikuje ich predikované dráhy a pre každý TF
   `agent_<id>`.
-- **Lokálna costmapa**: obstacle layer, `PeopleFilterLayer` a `SocialLayer`
-  zo social_nav2 (sociálna zóna okolo človeka), `PredictedPathObstacleLayer`
-  a inflácia.
+- **Lokálna costmapa**: obstacle layer, `PeopleFilterLayer` zo social_nav2
+  (vymaže okolie človeka do 0.45 m, aby ho robot nebral ako stenu) a inflácia.
+  `SocialLayer` (sociálna zóna) a `PredictedPathObstacleLayer` sú dočasne
+  odstránené z `plugins` (nastavenia ostali), lebo robot sa kvôli nim držal
+  ďaleko od človeka a pri nasledovaní nevedel ísť tesne za ním.
 - **Nasledovanie** (`--follow`): `person_follower.py` posiela stopu človeka
   priamo lokálnemu plánovaču (`follow_path`) a cez `/speed_limit` prispôsobuje
   rýchlosť. Nastavená medzera od predku robota je 0.5 m pri chôdzi a 0.4 m
   v stoji, v ostrých zákrutách krátko narastie. Vyžaduje prebuildovaný TEB
   (`./run.sh --build`).
+- **Sprevádzanie** (`--escort`): `escort.py` vedie človeka do cieľa
+  `--escort-goal` (jeden bod alebo viac bodov oddelených medzerou, v `map`
+  s `--lio`, inak v `odom`) cez `navigate_to_pose`. Keď človek zaostane
+  o viac než 2.5 m alebo ho 3 s nevidí, robot zastane a pokračuje, keď je
+  človek bližšie než 1.8 m. Simulovaný chodec ide za robotom
+  (`--person-follows-robot`, `--person-pace MIN,MAX` mení jeho tempo).
 
 ## Zmeny v tejto vetve
 
@@ -105,7 +125,16 @@ stiahne postavu z internetu a Isaac potom potrebuje ~2 GB RAM navyše.
 - `PredictedPathObstacleLayer` v lokálnej costmape.
 - Vrstvy social_nav2 portované na Jazzy vrátane opráv: starí ľudia sa
   zahadzujú a za človekom neostáva stopa zón (zmena `clearArea` v Jazzy).
-- Nasledovanie človeka.
+- Nasledovanie človeka: ide po stope človeka cez `follow_path` a rýchlosť
+  ladí cez `/speed_limit`, medzera 0.4–0.5 m. V aréne s `--lio` 3 z 3 jázd
+  z A do B.
+- Oprava v TEB: zrušenie limitu rýchlosti vracalo predvolených 0.4 m/s
+  namiesto `max_vel_x` z configu.
+- Sprevádzanie človeka (`--escort`) ako samostatný node.
+- Lokalizácia `--lio`: odometria zo Super-LIO (patch s robustnými váhami
+  a integráciou všetkých vzoriek IMU), `map → odom` zo slam_toolboxu, ciele
+  v `map`. V aréne chyba polohy do ~6 cm.
+- Návod a príklad klienta pre `/navigate_to_pose` v `docs/`.
 - slam_toolbox len s `--slam`, lebo do mapy zapisoval prechádzajúcich ľudí
   ako steny.
 
@@ -113,5 +142,12 @@ stiahne postavu z internetu a Isaac potom potrebuje ~2 GB RAM navyše.
 
 - Bez `--lio` beží navigácia v `odom` a globálna lokalizácia nie je.
 - Kolízia chodca je len trigger, robot cez neho prejde.
-- Predikcia a sociálna zóna existujú len pri pohybujúcom sa človeku.
+- Nasledovanie a sprevádzanie sú beta verzie: otestované len na niekoľkých
+  jazdách v aréne a bez action servera, takže ich iný program (napr. AI) zatiaľ
+  nevie spustiť ani zastaviť.
+- Predictor vidí len pohybujúceho sa človeka. Pri dverách ho občas stratí
+  alebo zamení so stenou, follower a escort ho potom hľadajú znova.
+- S `--lio` je mapa pri štarte prázdna a Nav2 plánuje aj cez miesta, ktoré
+  ešte nevidel. Do vzdialeného cieľa môže zájsť do slepej miestnosti; escort
+  len s cieľom B v aréne sa tak zasekol, s medzibodmi cez dvere prešiel.
 - Isaac občas spadne na chybe GPU `DEVICE_LOST`(klasika)_
