@@ -1,0 +1,335 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="caster">
+  <xacro:property name="L" value="0.56"/>
+
+  <!-- Masses [kg] and dimensions [m] used for inertias.
+       Inertias are computed for solid bodies of uniform density.
+       Masses are estimates: replace them with weighed values when available. -->
+  <xacro:property name="body_mass" value="40.0"/>
+  <xacro:property name="body_size_x" value="0.85"/>   <!-- body.dae bounding box -->
+  <xacro:property name="body_size_y" value="0.70"/>
+  <xacro:property name="body_size_z" value="0.23"/>
+  <xacro:property name="wheel_mass" value="3.0"/>
+  <xacro:property name="wheel_radius" value="0.1665"/>
+  <xacro:property name="wheel_width" value="0.15"/>
+  <xacro:property name="caster_fork_mass" value="0.5"/>
+  <xacro:property name="caster_wheel_mass" value="1.0"/>
+  <xacro:property name="caster_wheel_radius" value="0.0775"/>
+  <xacro:property name="caster_wheel_width" value="0.05"/>
+
+  <!-- Solid cylinder, axis along the link Z axis. -->
+  <xacro:macro name="cylinder_inertial" params="m r h *origin">
+    <inertial>
+      <xacro:insert_block name="origin"/>
+      <mass value="${m}"/>
+      <inertia ixx="${m*(3*r*r + h*h)/12}" ixy="0" ixz="0"
+               iyy="${m*(3*r*r + h*h)/12}" iyz="0"
+               izz="${m*r*r/2}"/>
+    </inertial>
+  </xacro:macro>
+
+  <!-- Solid box with edges x, y, z along the link axes. -->
+  <xacro:macro name="box_inertial" params="m x y z *origin">
+    <inertial>
+      <xacro:insert_block name="origin"/>
+      <mass value="${m}"/>
+      <inertia ixx="${m*(y*y + z*z)/12}" ixy="0" ixz="0"
+               iyy="${m*(x*x + z*z)/12}" iyz="0"
+               izz="${m*(x*x + y*y)/12}"/>
+    </inertial>
+  </xacro:macro>
+  
+  <link name="base_footprint">
+    <!-- <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.1665" length="0.15"/>
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.1665" length="0.15"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="100"/>
+      <inertia ixx="1.0" ixy="0.0" ixz="0.0" iyy="1.0" iyz="0.0" izz="1.0"/>
+    </inertial> -->
+  </link>
+
+  <link name="base_link">
+    <visual>
+      <origin xyz="-0.185 0 0" rpy="${pi/2} 0 ${pi}"/>
+      <geometry>
+        <mesh filename="package://caster_description/description/meshes/body.dae" scale="0.01 0.01 0.01"/>
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.185 0 0" rpy="${pi/2} 0 ${pi}"/>
+      <geometry>
+        <mesh filename="package://caster_description/description/meshes/body.dae" scale="0.01 0.01 0.01"/>
+      </geometry>
+    </collision>
+    <!-- Centre of mass kept at the original position (low, batteries). -->
+    <xacro:box_inertial m="${body_mass}" x="${body_size_x}" y="${body_size_y}" z="${body_size_z}">
+      <origin xyz="-0.185 0 0" rpy="0 0 0"/>
+    </xacro:box_inertial>
+  </link>
+  <joint name="base_footprint_base_link" type="fixed">
+    <!-- base_footprint lies on the ground: drive wheel axle is 0.025 below
+         base_link and the wheel radius is 0.1665, so base_link is 0.1915 above
+         the ground (was 0.18, which put the wheels 11.5 mm under base_footprint). -->
+    <origin xyz="0 0 0.1915" rpy="0 0 0"/>
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+  </joint>
+
+  <material name="wheel_zero_marker">
+    <color rgba="1.0 0.2 0.0 1.0"/>
+  </material>
+  <link name="left_wheel">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.1665" length="0.15"/>
+      </geometry>
+    </visual>
+    <!-- Collision is a sphere, not the 15 cm wide cylinder: a wide flat cylinder
+         touches the ground with both edges, scrubs when turning and the robot
+         turned ~25 % slower than commanded (effective track 0.71 m, not 0.56 m).
+         A sphere touches in one point under the axle, so diff-drive kinematics
+         match. Side effect: the collision sticks out 9 cm further sideways. -->
+    <collision>
+      <origin xyz="0 0 0"/>
+      <geometry>
+        <sphere radius="${wheel_radius}"/>
+      </geometry>
+    </collision>
+    <xacro:cylinder_inertial m="${wheel_mass}" r="${wheel_radius}" h="${wheel_width}">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </xacro:cylinder_inertial>
+    <!-- Joint angle zero: orange spoke points upward in the robot frame.
+         These visual-only markings rotate with the wheel link. -->
+    <visual name="left_wheel_zero_spoke">
+      <origin xyz="0 -0.078 0.078" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.022 0.156 0.004"/>
+      </geometry>
+      <material name="wheel_zero_marker"/>
+    </visual>
+    <visual name="left_wheel_zero_tread">
+      <origin xyz="0 -0.1665 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.022 0.004 0.15"/>
+      </geometry>
+      <material name="wheel_zero_marker"/>
+    </visual>
+  </link>
+  <joint name="base_link_left_wheel" type="continuous">
+    <origin xyz="0 ${L/2}  -0.025" rpy="${-pi/2} 0 0"/>
+    <parent link="base_link"/>
+    <child link="left_wheel"/>
+    <axis xyz="0 0 1" rpy="0 0 0"/>
+    <dynamics damping="0.0" friction="0.0"/>
+  </joint>
+  <link name="right_wheel">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.1665" length="0.15"/>
+      </geometry>
+    </visual>
+    <!-- Collision is a sphere, not the 15 cm wide cylinder: a wide flat cylinder
+         touches the ground with both edges, scrubs when turning and the robot
+         turned ~25 % slower than commanded (effective track 0.71 m, not 0.56 m).
+         A sphere touches in one point under the axle, so diff-drive kinematics
+         match. Side effect: the collision sticks out 9 cm further sideways. -->
+    <collision>
+      <origin xyz="0 0 0"/>
+      <geometry>
+        <sphere radius="${wheel_radius}"/>
+      </geometry>
+    </collision>
+    <xacro:cylinder_inertial m="${wheel_mass}" r="${wheel_radius}" h="${wheel_width}">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </xacro:cylinder_inertial>
+    <!-- Joint angle zero: orange spoke points upward in the robot frame.
+         These visual-only markings rotate with the wheel link. -->
+    <visual name="right_wheel_zero_spoke">
+      <origin xyz="0 -0.078 -0.078" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.022 0.156 0.004"/>
+      </geometry>
+      <material name="wheel_zero_marker"/>
+    </visual>
+    <visual name="right_wheel_zero_tread">
+      <origin xyz="0 -0.1665 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.022 0.004 0.15"/>
+      </geometry>
+      <material name="wheel_zero_marker"/>
+    </visual>
+  </link>
+  <joint name="base_link_right_wheel" type="continuous">
+    <origin xyz="0 -${L/2}  -0.025" rpy="${-pi/2} 0 0"/>
+    <parent link="base_link"/>
+    <child link="right_wheel"/>
+    <axis xyz="0 0 1" rpy="0 0 0"/>
+    <dynamics damping="0.0" friction="0.0"/>
+  </joint>
+  <link name="right_caster">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 ${pi/2}"/>
+      <geometry>
+        <mesh filename="package://caster_description/description/meshes/caster_wheel.dae" scale="0.01 0.01 0.01"/>
+      </geometry>
+    </visual>
+    <!-- Swivel fork without the wheel, approximated by a box. -->
+    <xacro:box_inertial m="${caster_fork_mass}" x="0.09" y="0.09" z="0.12">
+      <origin xyz="-0.02 0 -0.06" rpy="0 0 0"/>
+    </xacro:box_inertial>
+  </link>
+  <joint name="base_link_right_caster" type="continuous">
+    <!-- Caster height chosen so the robot stands level: caster wheel bottom
+         -0.009 - 0.105 - 0.0775 = -0.1915 = drive wheel bottom (-0.025 - 0.1665).
+         The mount top (zaves) then sits 9.5 mm inside the 18.5 mm caster plate
+         (platna, z -0.0185..0); at -0.0185 it touched the plate but the robot
+         leaned back 1 deg. Check on the real robot which dimension is off. -->
+    <origin xyz="${-0.308 - 0.185} -0.145 -0.009" rpy="0 0 0"/>
+    <parent link="base_link"/>
+    <child link="right_caster"/>
+    <axis xyz="0 0 1" rpy="0 0 0"/>
+  </joint>
+
+  <link name="right_caster_wheel">
+    <visual>
+      <origin xyz="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.0775" length="0.05"/>
+      </geometry>
+    </visual>
+    <!-- Collision is a sphere: a 5 cm wide cylinder scrubs on the ground when
+         the fork swivels, the caster then aligns very slowly and the robot drags
+         it sideways (turning in place drifted forward at a third of the speed). -->
+    <collision>
+      <origin xyz="0 0 0"/>
+      <geometry>
+        <sphere radius="${caster_wheel_radius}"/>
+      </geometry>
+    </collision>
+    <xacro:cylinder_inertial m="${caster_wheel_mass}" r="${caster_wheel_radius}" h="${caster_wheel_width}">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </xacro:cylinder_inertial>
+  </link>
+  <joint name="right_caster_right_caster_wheel" type="continuous">
+    <origin xyz="-0.05 0 -0.105" rpy="${pi/2} 0 0"/>
+    <parent link="right_caster"/>
+    <child link="right_caster_wheel"/>
+    <axis xyz="0 0 1" rpy="0 0 0"/>
+  </joint>
+
+  <link name="left_caster">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 ${pi/2}"/>
+      <geometry>
+        <mesh filename="package://caster_description/description/meshes/caster_wheel.dae" scale="0.01 0.01 0.01"/>
+      </geometry>
+    </visual>
+    <!-- Swivel fork without the wheel, approximated by a box. -->
+    <xacro:box_inertial m="${caster_fork_mass}" x="0.09" y="0.09" z="0.12">
+      <origin xyz="-0.02 0 -0.06" rpy="0 0 0"/>
+    </xacro:box_inertial>
+  </link>
+  <joint name="base_link_left_caster" type="continuous">
+    <!-- Caster height chosen so the robot stands level: caster wheel bottom
+         -0.009 - 0.105 - 0.0775 = -0.1915 = drive wheel bottom (-0.025 - 0.1665).
+         The mount top (zaves) then sits 9.5 mm inside the 18.5 mm caster plate
+         (platna, z -0.0185..0); at -0.0185 it touched the plate but the robot
+         leaned back 1 deg. Check on the real robot which dimension is off. -->
+    <origin xyz="${-0.308 - 0.185} 0.145 -0.009" rpy="0 0 0"/>
+    <parent link="base_link"/>
+    <child link="left_caster"/>
+    <axis xyz="0 0 1" rpy="0 0 0"/>
+  </joint>
+
+  <link name="left_caster_wheel">
+    <visual>
+      <origin xyz="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.0775" length="0.05"/>
+      </geometry>
+    </visual>
+    <!-- Collision is a sphere: a 5 cm wide cylinder scrubs on the ground when
+         the fork swivels, the caster then aligns very slowly and the robot drags
+         it sideways (turning in place drifted forward at a third of the speed). -->
+    <collision>
+      <origin xyz="0 0 0"/>
+      <geometry>
+        <sphere radius="${caster_wheel_radius}"/>
+      </geometry>
+    </collision>
+    <xacro:cylinder_inertial m="${caster_wheel_mass}" r="${caster_wheel_radius}" h="${caster_wheel_width}">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </xacro:cylinder_inertial>
+  </link>
+  <joint name="left_caster_left_caster_wheel" type="continuous">
+    <origin xyz="-0.05 0 -0.105" rpy="${pi/2} 0 0"/>
+    <parent link="left_caster"/>
+    <child link="left_caster_wheel"/>
+    <axis xyz="0 0 1" rpy="0 0 0"/>
+  </joint>
+
+  <!-- RoboSense Fairy 3D lidar (96 beams, 360 x 32 deg, built-in IMU).
+       lidar_link is the measurement origin of the lidar (the point cloud and IMU frame).
+       x, y and rotation = maze_runner calibration base_from_lidar (translation -0.2852 -0.0066 0.4453,
+       quaternion xyzw 0.01344 -0.00656 -0.91058 0.41306 -> rpy 1.32 / 1.09 / -131.19 deg).
+       z is not from the calibration: the Fairy stands on the top plate (z = 0.18 above base_link)
+       and its measurement origin is 0.0375 above the bottom of the housing -> z = 0.2175.
+       In Isaac Sim the sensor asset isaac/assets/sensors/robosense_fairy.usda (housing +
+       RTX lidar + IMU) is referenced onto this frame by isaac/robot/caster.usda.
+       robocup_ws: the visual below (same housing, phi 75 x 70 mm) is only for RViz and was
+       added after the USD in isaac/caster/generated was made; a re-import puts it inside
+       the asset housing, where it is hidden. -->
+  <link name="lidar_link">
+    <visual>
+      <origin xyz="0 0 -0.0025" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.0375" length="0.07"/>
+      </geometry>
+    </visual>
+  </link>
+  <joint name="base_link_lidar_link" type="fixed">
+    <origin xyz="-0.2852 -0.0066 0.2175" rpy="0.02306 0.01906 -2.28965"/>
+    <parent link="base_link"/>
+    <child link="lidar_link"/>
+  </joint>
+
+  <!-- 
+    Note: reference lat/lon must be specified in world SDF:
+    <spherical_coordinates>
+      <surface_model>EARTH_WGS84</surface_model>
+      <latitude_deg>48.1729689</latitude_deg>
+      <longitude_deg>16.9954956</longitude_deg>
+      <elevation>0</elevation>
+      <heading_deg>0</heading_deg>
+    </spherical_coordinates>
+  -->
+  <link name="gps"/>
+  <joint name="base_link_gps" type="fixed">
+    <origin xyz="-0.4 0 0.88" rpy="0 0 0"/>
+    <parent link="base_link"/>
+    <child link="gps"/>
+    <calibration/>
+  </joint>
+
+  <link name="imu_link"/>
+  <joint name="base_link_imu_link" type="fixed">
+    <origin xyz="-0.2 0 0.18" rpy="0 0 0"/>
+    <parent link="base_link"/>
+    <child link="imu_link"/>
+    <calibration/>
+  </joint>
+
+  <!-- <ros2_control name="caster" type="system"> -->
+  </robot>

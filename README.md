@@ -1,14 +1,15 @@
 [demo_2026-11-19.webm](https://github.com/user-attachments/assets/999debef-3e80-4632-90cf-dd568baf9424)
 
-*Staršie video z 19. 11. 2026, ešte bez Super-LIO, escortu a nového nasledovania.*
+*Stare video z 19. 11. 2026, ešte bez Super-LIO, escortu a nového nasledovania.*
 
 # robocup_ws
 
 > Táto vetva je priamym pokračovaním Filipovej vetvy `ros2-jazzy-isaac-sim`.
 
-Simulácia robota MRVK „shoddy“ v Isaac Sim, v aréne RoboCup@Home HCC alebo
-v prázdnom svete, s Nav2, lokalizáciou zo Super-LIO, predikciou prekážok,
-nasledovaním a sprevádzaním človeka.
+Simulácia robotov caster (predvolený) a MRVK „shoddy“ (`--mrvk`) v Isaac Sim,
+v aréne RoboCup@Home HCC alebo v prázdnom svete. MRVK má Nav2, lokalizáciu zo
+Super-LIO, predikciu prekážok, nasledovanie a sprevádzanie človeka; caster
+zatiaľ Nav2 s presnou odometriou.
 ROS 2 Jazzy · Isaac Sim 6.2 · Ubuntu 24.04
 
 ## Inštalácia
@@ -45,17 +46,29 @@ Robot musí pri štarte pár sekúnd stáť.
 
 ## Spustenie
 
+Caster (predvolený robot):
+
 ```bash
-./run.sh                          # aréna, robot, RViz, ovládanie cez rqt
-./run.sh --nav [--planner dwb]    # + Nav2 (predvolene TEB), cieľ cez 2D Goal Pose
-./run.sh --nav --slam             # + slam_toolbox (len mapa pre RViz)
-./run.sh --lio                    # + Nav2 a SLAM, odometria zo Super-LIO, ciele v map
-./run.sh --predictor              # + segmentácia zeme a predictor prekážok
-./run.sh --world empty --person "2,-5 12,-5 12,5 2,5" --person-speed 0.8 --follow
-./run.sh --lio --follow --person arena --spawn-behind 1.0 --person-speed 0.7
-./run.sh --lio --escort --x 8.853 --y -0.187 --yaw 3.133 \
+./run.sh --world empty --x 0 --y 0 --yaw 0          # prázdny svet, RViz, ovládanie cez rqt
+./run.sh --nav --world empty --x 0 --y 0 --yaw 0    # + Nav2 (TEB), ciele v odom
+```
+
+Caster zatiaľ podporuje len `--nav`, `--slam`, `--build`, `--headless`, `--world`
+a `--x/--y/--yaw`. Ostatné voľby sú pre MRVK a `run.sh` ich s casterom odmietne.
+
+MRVK:
+
+```bash
+./run.sh --mrvk                          # aréna, robot, RViz, ovládanie cez rqt
+./run.sh --mrvk --nav [--planner dwb]    # + Nav2 (predvolene TEB), cieľ cez 2D Goal Pose
+./run.sh --mrvk --nav --slam             # + slam_toolbox (len mapa pre RViz)
+./run.sh --mrvk --lio                    # + Nav2 a SLAM, odometria zo Super-LIO, ciele v map
+./run.sh --mrvk --predictor              # + segmentácia zeme a predictor prekážok
+./run.sh --mrvk --world empty --person "2,-5 12,-5 12,5 2,5" --person-speed 0.8 --follow
+./run.sh --mrvk --lio --follow --person arena --spawn-behind 1.0 --person-speed 0.7
+./run.sh --mrvk --lio --escort --x 8.853 --y -0.187 --yaw 3.133 \
          --escort-goal "3.5,1.2 3.3,3.1 -1.929,2.481,3.008"
-./run.sh --model v1 | --headless | --x 2 --y -1 --yaw 1.57 | --build
+./run.sh --mrvk --model v1 | --headless | --x 2 --y -1 --yaw 1.57 | --build
 ```
 
 `run.sh` spustí Isaac v čistom prostredí, počká na `/clock` a potom spustí ROS
@@ -73,7 +86,16 @@ popisuje [docs/navigate_to_pose.md](docs/navigate_to_pose.md).
 
 ## Čo beží
 
-- **Isaac** (`src/robocup_sim/isaac`): aréna alebo prázdna podlaha, robot
+- **Caster** (`src/caster_description`, `src/robocup_sim/isaac/caster`): podvozok
+  od Filipa (vetva `caster-develop`). Hýbe sa fyzikou: `/cmd_vel` → diferenciálny
+  regulátor Isaacu → rýchlosť hnacích kolies, castery sú voľné. Lidar RoboSense
+  Fairy (`/rslidar_points`, IMU `/rslidar_imu`) z Filipových Action Graphov,
+  poloha lidaru je z kalibrácie reálneho robota. `self_filter.py` vyhodí z mračna
+  odrazy od vlastného tela (lidar sedí tesne nad hornou doskou) a `/scan` je rez
+  od 5 cm nad zemou. `/odom` a TF `odom → base_footprint` sú presná póza z fyziky.
+  Nav2 berie `nav2_params_teb.yaml` a k nemu `nav2_params_caster.yaml` (pôdorys,
+  zrýchlenia). RViz ukazuje mračno Fairy aj krabičku lidaru.
+- **Isaac** pre MRVK (`src/robocup_sim/isaac`): aréna alebo prázdna podlaha, robot
   model v2 (Hesai XT16, kamera Basler, IMU z Livoxu) na kinematickom podvozku
   riadenom cez `/cmd_vel`. `/odom` je presná svetová póza, rámec `odom` je
   rámec arény (s `--lio` ide presná póza len na `/ground_truth/odom`).
@@ -139,10 +161,20 @@ popisuje [docs/navigate_to_pose.md](docs/navigate_to_pose.md).
 - Návod a príklad klienta pre `/navigate_to_pose` v `docs/`.
 - slam_toolbox len s `--slam`, lebo do mapy zapisoval prechádzajúcich ľudí
   ako steny.
+- Caster od Filipa ako predvolený robot (`--mrvk` pre MRVK): popis
+  v `caster_description`, Isaac assety z jeho vetvy, pohyb fyzikou, Nav2 s TEB,
+  filter vlastného tela v mračne. V prázdnom svete funguje ovládanie cez rqt,
+  2D Goal Pose aj `navigate_to_pose`.
 
 ## Známe obmedzenia
 
 - Bez `--lio` beží navigácia v `odom` a globálna lokalizácia nie je.
+- Caster zatiaľ nemá `--lio`, chodca, nasledovanie ani sprevádzanie. Nav2
+  s ním je vyskúšaný len v prázdnom svete, nie v aréne.
+- Lidar castera v strede hornej dosky má zorné pole len ±16° a doska mu tieni
+  lúče nadol: zem vidí až od 3.6–5.8 m a prekážku 1 m od tela až od výšky
+  ~26–30 cm. Nízke prekážky pri robote nevidí. Montáž (stĺpik, dva lidary
+  kvôli ramenu) sa ešte rieši.
 - Kolízia chodca je len trigger, robot cez neho prejde.
 - Nasledovanie a sprevádzanie sú beta verzie: otestované len na niekoľkých
   jazdách v aréne a bez action servera, takže ich iný program (napr. AI) zatiaľ

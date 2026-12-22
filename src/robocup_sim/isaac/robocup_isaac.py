@@ -1,5 +1,13 @@
-# Isaac Sim strana simulacie: nacita arenu z USD, importuje robota shoddy
-# z xacro v robocup_description a napoji ho na ROS 2:
+# Isaac Sim strana simulacie: nacita arenu z USD, prida robota a napoji ho na ROS 2.
+#
+# --robot caster (predvolene): robot z caster/robot/caster.usda (prevzaty z Filipovej vetvy
+# caster-develop, popis v src/caster_description). Hybe sa fyzikou: /cmd_vel -> diferencialny
+# regulator -> rychlost hnacich kolies, castery su volne. Z jeho Action Graphov ostava lidar
+# RoboSense Fairy (/rslidar_points, frame lidar_link) a IMU (/rslidar_imu, kazdy krok fyziky);
+# klavesnicu, /clock a TF kolies nahradzaju grafy tu (TF kolies robi robot_state_publisher
+# z /joint_states). /odom a TF odom -> base_footprint je presna poza z fyziky.
+#
+# --robot mrvk: robot shoddy z xacro v robocup_description:
 #   von: /clock, /odom + TF odom->base_link a senzory podla modelu:
 #        v1 (robot.urdf.xacro): 2D lidar Hokuyo -> /scan_raw (frame lidar_frame,
 #           robocup.launch.py ho preposiela na /scan)
@@ -7,7 +15,7 @@
 #           Basler, vid robocup_sensors.py
 #   dnu: /cmd_vel
 #
-# Podvozok je kinematicky: cmd_vel sa nastavi priamo ako rychlost tela a kolesa
+# Podvozok MRVK je kinematicky: cmd_vel sa nastavi priamo ako rychlost tela a kolesa
 # su bez trenia. Fyzikalny 4-kolesovy skid steer v PhysX s tymto URDF
 # vibroval, nevedel sa otocit na mieste a prevracal sa.
 #
@@ -17,7 +25,7 @@
 #   env -i HOME=$HOME DISPLAY=$DISPLAY XAUTHORITY=$XAUTHORITY PATH=/usr/bin:/bin \
 #     ~/isaacsim/python.sh src/robocup_sim/isaac/robocup_isaac.py
 #
-# --lio: odometriu pocita Super-LIO na ROS strane (robocup.launch.py lio:=true). Isaac potom
+# --lio (len MRVK): odometriu pocita Super-LIO na ROS strane (robocup.launch.py lio:=true). Isaac potom
 # nepublikuje TF odom -> base_link a presnu pozu dava len na /ground_truth/odom (startova
 # poza a porovnanie presnosti).
 #
@@ -55,7 +63,8 @@ parser.add_argument('--headless', action='store_true')
 parser.add_argument('--x', type=float, default=1.0)
 parser.add_argument('--y', type=float, default=0.0)
 parser.add_argument('--yaw', type=float, default=0.0)
-parser.add_argument('--model', choices=['v1', 'v2'], default='v2', help='Model robota')
+parser.add_argument('--robot', choices=['caster', 'mrvk'], default='caster', help='Robot')
+parser.add_argument('--model', choices=['v1', 'v2'], default='v2', help='Model robota MRVK')
 parser.add_argument('--lio', action='store_true',
                     help='Odometria zo Super-LIO: presna poza len na /ground_truth/odom, bez TF')
 parser.add_argument('--person', default='',
@@ -79,6 +88,9 @@ PERSON_ROUTES = {
 }
 PERSON = [tuple(float(v) for v in p.split(','))
           for p in PERSON_ROUTES.get(args.person, args.person).split()]
+if args.robot == 'caster' and (args.lio or args.person or args.spawn_behind
+                               or args.person_follows_robot):
+    parser.error('--lio a chodec su zatial len pre --robot mrvk')
 if args.lio and args.model == 'v1':
     parser.error('--lio potrebuje 3D lidar a IMU (--model v2)')
 if len(PERSON) == 1 and not args.person_follows_robot:
@@ -125,14 +137,29 @@ SCAN_FRAME = 'lidar_frame'  # 2D lidar modelu v1
 # v2: fyzika 200 Hz, IMU Livoxu publikuje pri kazdom kroku (BMI088 ma 200 Hz; 5 ms deli aj
 # 100 ms snimok lidaru), render 50 Hz (4 kroky fyziky na snimok), aby sa kamera a lidary
 # nekreslili 200x za sekundu
-PHYSICS_DT = 1.0 / 200.0 if args.model == 'v2' else 1.0 / 60.0
-RENDERING_DT = 1.0 / 50.0 if args.model == 'v2' else 1.0 / 60.0
+# caster rovnako: IMU lidaru Fairy publikuje Filipov graf pri kazdom kroku fyziky
+FAST_PHYSICS = args.robot == 'caster' or args.model == 'v2'
+PHYSICS_DT = 1.0 / 200.0 if FAST_PHYSICS else 1.0 / 60.0
+RENDERING_DT = 1.0 / 50.0 if FAST_PHYSICS else 1.0 / 60.0
 MAX_ACCELERATION = 2.0
 MAX_ANGULAR_ACCELERATION = 2 * MAX_ACCELERATION / 0.48
 CMD_VEL_NODE = '/Graph/ROS_Base/CmdVel'
 # kolesa sa vznasaju tesne nad zemou: podvozok je kinematicky a pri kontakte so zemou
 # sa kolesa zaborili, fyzika robota odtlacala a trenie brzdilo otacanie
 WHEEL_CLEARANCE = 0.005
+
+CASTER_USD = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'caster', 'robot', 'caster.usda')
+CASTER = '/caster'
+CASTER_CHASSIS = CASTER + '/Geometry/base_footprint/base_link'  # koren artikulacie
+# base_link je v caster.xacro 0.1915 m nad base_footprint (polomer kolesa + 0.025)
+CASTER_BASE_HEIGHT = 0.1915
+# Filipove grafy nahradene tymi tu: klavesnica by bola druhy regulator tych istych kolies
+CASTER_OFF_GRAPHS = ('teleop', 'ros_clock', 'ros_tf')
+# hodnoty z Filipovho teleop grafu (polomer a rozchod kolies podla caster.xacro)
+CASTER_DRIVE = {'wheelRadius': 0.1665, 'wheelDistance': 0.56, 'maxLinearSpeed': 1.0,
+                'maxAngularSpeed': 1.5, 'maxAcceleration': 1.0, 'maxDeceleration': 2.0,
+                'maxAngularAcceleration': 3.0}
+CASTER_WHEELS = ['base_link_left_wheel', 'base_link_right_wheel']
 
 
 def build_world(stage, usd_file):
@@ -366,6 +393,112 @@ def create_base_graph(articulation):
     )
 
 
+def add_caster(stage):
+    # ako Filipova scena (isaac/scenes/main.usda): prim /caster s referenciou na robota
+    prim = stage.DefinePrim(CASTER)
+    prim.GetReferences().AddReference(CASTER_USD)
+    xf = UsdGeom.Xformable(prim)
+    xf.ClearXformOpOrder()
+    xf.AddTranslateOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Vec3d(args.x, args.y, 0.01))
+    xf.AddOrientOp(UsdGeom.XformOp.PrecisionFloat).Set(
+        Gf.Quatf(math.cos(args.yaw / 2), 0.0, 0.0, math.sin(args.yaw / 2)))
+    xf.AddScaleOp(UsdGeom.XformOp.PrecisionFloat).Set(Gf.Vec3f(1.0, 1.0, 1.0))
+    for graph in CASTER_OFF_GRAPHS:
+        graph_prim = stage.GetPrimAtPath(f'{CASTER}/Graphs/{graph}')
+        if not graph_prim:
+            raise RuntimeError(f'caster graph {graph} not found in {CASTER_USD}')
+        graph_prim.SetActive(False)
+    if not stage.GetPrimAtPath(CASTER_CHASSIS):
+        raise RuntimeError(f'{CASTER_CHASSIS} not found in {CASTER_USD}')
+    print(f'[robocup_isaac] robot=caster at ({args.x:.2f}, {args.y:.2f}), yaw {args.yaw:.2f}',
+          flush=True)
+
+
+def create_caster_graph():
+    keys = og.Controller.Keys
+    chassis = [usdrt.Sdf.Path(CASTER_CHASSIS)]
+    og.Controller.edit(
+        {'graph_path': '/Graph/ROS_Base', 'evaluator_name': 'execution'},
+        {
+            keys.CREATE_NODES: [
+                ('Tick', 'omni.graph.action.OnPlaybackTick'),
+                ('Context', 'isaacsim.ros2.bridge.ROS2Context'),
+                ('SimTime', 'isaacsim.core.nodes.IsaacReadSimulationTime'),
+                ('CmdVel', 'isaacsim.ros2.bridge.ROS2SubscribeTwist'),
+                ('Linear', 'omni.graph.nodes.BreakVector3'),
+                ('Angular', 'omni.graph.nodes.BreakVector3'),
+                ('Drive', 'isaacsim.robot.wheeled_robots.DifferentialController'),
+                ('Wheels', 'isaacsim.core.nodes.IsaacArticulationController'),
+                ('Odom', 'isaacsim.core.nodes.IsaacComputeOdometry'),
+                ('Pose', 'isaacsim.core.nodes.IsaacReadWorldPose'),
+                ('BaseHeight', 'omni.graph.nodes.ConstantVector3d'),
+                ('Footprint', 'omni.graph.nodes.Subtract'),
+                ('PubOdom', 'isaacsim.ros2.bridge.ROS2PublishOdometry'),
+                ('PubTF', 'isaacsim.ros2.bridge.ROS2PublishRawTransformTree'),
+                ('Joints', 'isaacsim.sensors.physics.IsaacReadJointState'),
+                ('PubJoints', 'isaacsim.ros2.bridge.ROS2PublishJointState'),
+            ],
+            keys.SET_VALUES: [
+                ('SimTime.inputs:resetOnStop', True),
+                ('CmdVel.inputs:topicName', '/cmd_vel'),
+                *[(f'Drive.inputs:{k}', v) for k, v in CASTER_DRIVE.items()],
+                ('Wheels.inputs:jointNames', CASTER_WHEELS),
+                ('Wheels.inputs:targetPrim', chassis),
+                ('Odom.inputs:chassisPrim', chassis),
+                ('Pose.inputs:prim', chassis),
+                ('BaseHeight.inputs:value', (0.0, 0.0, CASTER_BASE_HEIGHT)),
+                ('PubOdom.inputs:topicName', '/odom'),
+                ('PubOdom.inputs:odomFrameId', 'odom'),
+                ('PubOdom.inputs:chassisFrameId', 'base_footprint'),
+                ('PubTF.inputs:parentFrameId', 'odom'),
+                ('PubTF.inputs:childFrameId', 'base_footprint'),
+                ('Joints.inputs:prim', chassis),
+                ('PubJoints.inputs:topicName', '/joint_states'),
+            ],
+            keys.CONNECT: [
+                ('Tick.outputs:tick', 'CmdVel.inputs:execIn'),
+                ('Context.outputs:context', 'CmdVel.inputs:context'),
+                ('CmdVel.outputs:linearVelocity', 'Linear.inputs:tuple'),
+                ('CmdVel.outputs:angularVelocity', 'Angular.inputs:tuple'),
+                ('Linear.outputs:x', 'Drive.inputs:linearVelocity'),
+                ('Angular.outputs:z', 'Drive.inputs:angularVelocity'),
+                # regulator kazdy snimok (ako v Filipovom teleop): obmedzenie zrychlenia
+                # potrebuje dt aj ked nove cmd_vel nepride
+                ('Tick.outputs:tick', 'Drive.inputs:execIn'),
+                ('Tick.outputs:deltaSeconds', 'Drive.inputs:dt'),
+                ('Tick.outputs:tick', 'Wheels.inputs:execIn'),
+                ('Drive.outputs:velocityCommand', 'Wheels.inputs:velocityCommand'),
+                ('Tick.outputs:tick', 'Odom.inputs:execIn'),
+                ('Odom.outputs:execOut', 'PubOdom.inputs:execIn'),
+                ('Odom.outputs:execOut', 'PubTF.inputs:execIn'),
+                # base_footprint: fyzika hybe len base_link, footprint je o CASTER_BASE_HEIGHT nizsie
+                ('Pose.outputs:translation', 'Footprint.inputs:a'),
+                ('BaseHeight.inputs:value', 'Footprint.inputs:b'),
+                ('Footprint.outputs:difference', 'PubOdom.inputs:position'),
+                ('Footprint.outputs:difference', 'PubTF.inputs:translation'),
+                ('Pose.outputs:orientation', 'PubOdom.inputs:orientation'),
+                ('Pose.outputs:orientation', 'PubTF.inputs:rotation'),
+                ('Odom.outputs:linearVelocity', 'PubOdom.inputs:linearVelocity'),
+                ('Odom.outputs:angularVelocity', 'PubOdom.inputs:angularVelocity'),
+                ('Context.outputs:context', 'PubOdom.inputs:context'),
+                ('Context.outputs:context', 'PubTF.inputs:context'),
+                ('SimTime.outputs:simulationTime', 'PubOdom.inputs:timeStamp'),
+                ('SimTime.outputs:simulationTime', 'PubTF.inputs:timeStamp'),
+                ('Tick.outputs:tick', 'Joints.inputs:execIn'),
+                ('Joints.outputs:execOut', 'PubJoints.inputs:execIn'),
+                ('Joints.outputs:jointNames', 'PubJoints.inputs:jointNames'),
+                ('Joints.outputs:jointPositions', 'PubJoints.inputs:jointPositions'),
+                ('Joints.outputs:jointVelocities', 'PubJoints.inputs:jointVelocities'),
+                ('Joints.outputs:jointEfforts', 'PubJoints.inputs:jointEfforts'),
+                ('Joints.outputs:jointDofTypes', 'PubJoints.inputs:jointDofTypes'),
+                ('Joints.outputs:stageMetersPerUnit', 'PubJoints.inputs:stageMetersPerUnit'),
+                ('Context.outputs:context', 'PubJoints.inputs:context'),
+                ('SimTime.outputs:simulationTime', 'PubJoints.inputs:timeStamp'),
+            ],
+        },
+    )
+
+
 class KinematicBase:
 
     def __init__(self, articulation, height, imu=None):
@@ -429,6 +562,10 @@ def main():
             args.yaw = math.atan2(dy, dx)
             print(f'[robocup_isaac] robot spawn behind person: {args.x:.2f} {args.y:.2f} '
                   f'yaw {args.yaw:.2f}', flush=True)
+
+    if args.robot == 'caster':
+        run_caster(stage)
+        return
 
     usd_file, urdf = import_robot()
     height = base_height(urdf)
@@ -495,6 +632,26 @@ def main():
             x, y = leash.update(t, t - sim_time, base.robot.get_world_poses()[0].numpy()[0][:2])
             sim_time = t
             escort.SetTranslate((x, y, 0.0))
+        if args.frames and frame >= args.frames:
+            break
+    app_utils.stop()
+
+
+def run_caster(stage):
+    add_caster(stage)
+    SimulationManager.setup_simulation(dt=PHYSICS_DT, device='cpu')
+    RenderingManager.set_dt(RENDERING_DT)
+    simulation_app.update()
+    create_ros2_clock_graph(Ros2ClockGraphConfig(graph_path='/Graph/ROS_Clock'))
+    create_caster_graph()
+    simulation_app.update()
+    app_utils.play()
+    simulation_app.update()
+    print('[robocup_isaac] simulation running', flush=True)
+    frame = 0
+    while simulation_app.is_running():
+        simulation_app.update()
+        frame += 1
         if args.frames and frame >= args.frames:
             break
     app_utils.stop()

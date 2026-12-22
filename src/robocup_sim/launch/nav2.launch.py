@@ -4,6 +4,7 @@
 # posiela /cmd_vel priamo do Isaacu. Spusta ho robocup.launch.py nav:=true.
 # map:=true: globalne planovanie a ciele v `map` zo SLAMu (nav2_params_map.yaml sa nacita
 # po parametroch plannera a prepise ich), lokalne riadenie ostava v `odom`.
+# robot:=caster: nav2_params_caster.yaml (podorys a zrychlenia castera), len s planner:=teb.
 import os
 
 from ament_index_python.packages import get_package_share_directory
@@ -27,6 +28,10 @@ def launch_setup(context, *args, **kwargs):
                                'config', 'nav2', PLANNER_FILES[planner])
     cmd_vel_out = LaunchConfiguration('cmd_vel_out').perform(context)
     params = [params_file, {'use_sim_time': True}]
+    if LaunchConfiguration('robot').perform(context) == 'caster':
+        if planner != 'teb':
+            raise RuntimeError('robot:=caster has Nav2 parameters only for planner:=teb')
+        params.insert(1, os.path.join(os.path.dirname(params_file), 'nav2_params_caster.yaml'))
     if LaunchConfiguration('map').perform(context) == 'true':
         params.insert(1, os.path.join(os.path.dirname(params_file), 'nav2_params_map.yaml'))
 
@@ -68,6 +73,8 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('planner', default_value='teb',
                               description='Lokalny planner: dwb | teb | tr'),
+        DeclareLaunchArgument('robot', default_value='caster',
+                              description='Robot: caster | mrvk (podorys a zrychlenia)'),
         DeclareLaunchArgument('map', default_value='false',
                               description='Globalne planovanie v map (potrebuje SLAM), inak v odom'),
         DeclareLaunchArgument('cmd_vel_out', default_value='/cmd_vel',

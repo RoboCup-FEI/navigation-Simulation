@@ -10,6 +10,7 @@ install(PROGRAMS
   scripts/hesai_deskew.py
   scripts/hesai_lio_points.py
   scripts/lio_odom.py
+  scripts/self_filter.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

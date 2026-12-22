@@ -3,7 +3,9 @@
 # publikuje /clock. Rucne:
 #   ros2 launch robocup_sim robocup.launch.py [nav:=true planner:=teb|dwb|tr] [predictor:=true]
 #                                             [follow:=true | escort:=true escort_goal:=x,y,yaw]
-# lio:=true: odom -> base_link pocita Super-LIO (Hesai + IMU, workspace ~/lio_ws), map -> odom
+# robot:=caster (predvolene) | mrvk. Caster: popis z caster_description, /scan z lidaru Fairy
+# (/rslidar_points), Nav2 len s TEB, zatial bez lio, prediktora, follow a escortu.
+# lio:=true (MRVK): odom -> base_link pocita Super-LIO (Hesai + IMU, workspace ~/lio_ws), map -> odom
 # slam_toolbox a Nav2 ma ciele v map. Isaac musi bezat s --lio, inak TF publikuju dvaja.
 import math
 import os
@@ -11,9 +13,9 @@ import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (DeclareLaunchArgument, EmitEvent, IncludeLaunchDescription,
-                            LogInfo, RegisterEventHandler, SetEnvironmentVariable)
-from launch.conditions import (IfCondition, LaunchConfigurationEquals,
-                               LaunchConfigurationNotEquals)
+                            LogInfo, OpaqueFunction, RegisterEventHandler,
+                            SetEnvironmentVariable)
+from launch.conditions import IfCondition, LaunchConfigurationEquals
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import (Command, LaunchConfiguration, PathJoinSubstitution,
                                   PythonExpression)
@@ -25,13 +27,36 @@ from launch_ros.parameter_descriptions import ParameterValue
 from lifecycle_msgs.msg import Transition
 
 
+CASTER_UNSUPPORTED = ('lio', 'predictor', 'follow', 'escort')
+
+
+def check_robot(context):
+    if LaunchConfiguration('robot').perform(context) != 'caster':
+        return []
+    used = [a for a in CASTER_UNSUPPORTED if LaunchConfiguration(a).perform(context) == 'true']
+    if used:
+        raise RuntimeError(f"robot:=caster zatial nepodporuje {', '.join(used)}:=true (pouzi robot:=mrvk)")
+    if (LaunchConfiguration('nav').perform(context) == 'true'
+            and LaunchConfiguration('planner').perform(context) != 'teb'):
+        raise RuntimeError('robot:=caster ma Nav2 parametre len pre planner:=teb')
+    return []
+
+
 def generate_launch_description():
     pkg = get_package_share_directory('robocup_sim')
-    model = PathJoinSubstitution([
-        get_package_share_directory('robocup_description'), 'urdf',
-        PythonExpression(["'robot_v2.urdf.xacro' if '", LaunchConfiguration('model'),
-                          "' == 'v2' else 'robot.urdf.xacro'"])])
+    robot = LaunchConfiguration('robot')
+    mrvk_urdf = os.path.join(get_package_share_directory('robocup_description'), 'urdf')
+    caster_xacro = os.path.join(get_package_share_directory('caster_description'),
+                                'description', 'caster.xacro')
+    model = PythonExpression([
+        f"'{caster_xacro}' if '", robot, "' == 'caster' else '", mrvk_urdf, "/' + ",
+        "('robot_v2.urdf.xacro' if '", LaunchConfiguration('model'),
+        "' == 'v2' else 'robot.urdf.xacro')"])
     use_sim_time = {'use_sim_time': True}
+
+    def mrvk_model(op):  # MRVK a model == / != v1
+        return IfCondition(PythonExpression(
+            ["'", robot, "' == 'mrvk' and '", LaunchConfiguration('model'), f"' {op} 'v1'"]))
 
     robot_state_publisher = Node(
         package='robot_state_publisher', executable='robot_state_publisher',
@@ -41,18 +66,19 @@ def generate_launch_description():
         parameters=[{'robot_description': ParameterValue(Command(['xacro ', model]), value_type=str),
                      'use_sim_time': True}],
     )
-    # /scan pre Nav2 a slam_toolbox: v1 z 2D lidaru, v2 rez point cloudu Hesai XT16
+    # /scan pre Nav2 a slam_toolbox: caster rez point cloudu Fairy, MRVK v1 z 2D lidaru,
+    # v2 rez point cloudu Hesai XT16
     scan_relay = Node(
         package='robocup_sim', executable='scan_no_hit_to_inf.py', output='screen',
         parameters=[use_sim_time],
         remappings=[('scan_in', '/scan_raw'), ('scan_out', '/scan')],
-        condition=LaunchConfigurationEquals('model', 'v1'),
+        condition=mrvk_model('=='),
     )
     hesai_deskew = Node(
         package='robocup_sim', executable='hesai_deskew.py', name='hesai_deskew',
         output='screen', parameters=[use_sim_time],
         remappings=[('points_in', '/hesai/points_raw'), ('points_out', '/hesai/points')],
-        condition=LaunchConfigurationNotEquals('model', 'v1'),
+        condition=mrvk_model('!='),
     )
     # Hesai je 0.44 m nad zemou: body od 5 cm nad zemou po 5 cm nad Hesaiom
     hesai_to_scan = Node(
@@ -65,7 +91,29 @@ def generate_launch_description():
                      'range_min': 0.1, 'range_max': 120.0, 'use_inf': True,
                      'transform_tolerance': 0.1}],
         remappings=[('cloud_in', '/hesai/points'), ('scan', '/scan')],
-        condition=LaunchConfigurationNotEquals('model', 'v1'),
+        condition=mrvk_model('!='),
+    )
+    # Fairy sedi tesne nad hornou doskou castera a luce smerom dole ju trafia: self_filter
+    # vyhodi body v kvadri robota (footprint + 2 cm), inak by boli prekazkami pri tele
+    caster_self_filter = Node(
+        package='robocup_sim', executable='self_filter.py', name='caster_self_filter',
+        output='screen', parameters=[use_sim_time, {'base_frame': 'base_link',
+                                                    'box': [-0.66, 0.29, -0.39, 0.39]}],
+        remappings=[('points_in', '/rslidar_points'), ('points_out', '/rslidar_points/filtered')],
+        condition=LaunchConfigurationEquals('robot', 'caster'),
+    )
+    # Fairy je ~0.41 m nad zemou, base_link 0.19 m: body od 5 cm nad zemou po 0.49 m
+    caster_to_scan = Node(
+        package='pointcloud_to_laserscan', executable='pointcloud_to_laserscan_node',
+        name='caster_to_scan', output='screen',
+        parameters=[{'use_sim_time': True, 'target_frame': 'base_link',
+                     'min_height': -0.14, 'max_height': 0.30,
+                     'angle_min': -math.pi, 'angle_max': math.pi,
+                     'angle_increment': math.radians(0.25), 'scan_time': 0.1,
+                     'range_min': 0.1, 'range_max': 150.0, 'use_inf': True,
+                     'transform_tolerance': 0.1}],
+        remappings=[('cloud_in', '/rslidar_points/filtered'), ('scan', '/scan')],
+        condition=LaunchConfigurationEquals('robot', 'caster'),
     )
     lio = IfCondition(LaunchConfiguration('lio'))
     hesai_lio_points = Node(
@@ -105,6 +153,7 @@ def generate_launch_description():
     nav2 = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(pkg, 'launch', 'nav2.launch.py')),
         launch_arguments={'planner': LaunchConfiguration('planner'),
+                          'robot': robot,
                           'map': LaunchConfiguration('lio'),
                           'cmd_vel_out': '/cmd_vel'}.items(),
         condition=IfCondition(nav),
@@ -176,8 +225,10 @@ def generate_launch_description():
         SetEnvironmentVariable('ZENOH_CONFIG_OVERRIDE', ''),
         SetEnvironmentVariable('__NV_PRIME_RENDER_OFFLOAD', '1'),
         SetEnvironmentVariable('__GLX_VENDOR_LIBRARY_NAME', 'nvidia'),
+        DeclareLaunchArgument('robot', default_value='caster',
+                              description='Robot: caster | mrvk, musi sediet s --robot v Isaacu'),
         DeclareLaunchArgument('model', default_value='v2',
-                              description='Model robota: v1 (Hokuyo) | v2 (Livox, kamera, Hesai)'),
+                              description='Model MRVK: v1 (Hokuyo) | v2 (Livox, kamera, Hesai)'),
         DeclareLaunchArgument('rviz', default_value='true'),
         DeclareLaunchArgument('steering', default_value='true',
                               description='rqt_robot_steering, publikuje /cmd_vel'),
@@ -197,7 +248,10 @@ def generate_launch_description():
                               description='Ciel escortu "x,y,yaw" v odom (s lio:=true v map), viac bodov oddelenych medzerou (default bod B v arene)'),
         DeclareLaunchArgument('predictor', default_value='false',
                               description='Segmentacia zeme z Hesai + dynamic_obstacle_predictor'),
+        OpaqueFunction(function=check_robot),
         robot_state_publisher,
+        caster_self_filter,
+        caster_to_scan,
         scan_relay,
         hesai_lio_points,
         super_lio,

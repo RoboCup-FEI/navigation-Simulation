@@ -3,7 +3,8 @@
 Návod pre tímy, ktoré posielajú robotu ciele (AI&HMI, Middleman). Simulácia
 slúži ako testovací server pre `/navigate_to_pose`.
 
-Simulácia beží s robotom MRVK v aréne RoboCup@Home, nie s casterom.
+Simulácia beží s robotom MRVK v aréne RoboCup@Home, nie s casterom. Predvolený robot
+v `run.sh` je caster, preto príkaz nižšie obsahuje `--mrvk`.
 
 ## Spustenie
 
@@ -12,7 +13,7 @@ Potrebné: Ubuntu 24.04, ROS 2 Jazzy, Isaac Sim 6.2 a zbuildovaný Super-LIO
 
 ```bash
 cd ~/robocup_ws
-./run.sh --lio --x 8.853 --y -0.187 --yaw 3.133
+./run.sh --mrvk --lio --x 8.853 --y -0.187 --yaw 3.133
 ```
 
 Robot štartuje v bode A arény. Akcia je pripravená, keď

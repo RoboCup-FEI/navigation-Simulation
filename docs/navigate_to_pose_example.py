@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # Priklad klienta pre /navigate_to_pose (nav2_msgs/action/NavigateToPose).
 #
-#   python3 navigate_to_pose_example.py X Y [YAW] [--cancel-after S]
+#   python3 navigate_to_pose_example.py X Y [YAW] [--cancel-after S] [--frame odom]
 #
-# Posle ciel v ramci map, kazdu sekundu vypise zostavajucu vzdialenost a na konci
-# stav akcie (SUCCEEDED / ABORTED / CANCELED) s error_code. S --cancel-after ciel po
-# S sekundach zrusi. Potrebuje ROS 2 Jazzy a rovnaky RMW a ROS_DOMAIN_ID ako simulacia.
+# Posle ciel v ramci map (--frame odom pre simulaciu bez --lio, napr. caster), kazdu
+# sekundu vypise zostavajucu vzdialenost a na konci stav akcie (SUCCEEDED / ABORTED /
+# CANCELED) s error_code. S --cancel-after ciel po S sekundach zrusi. Potrebuje ROS 2
+# Jazzy a rovnaky RMW a ROS_DOMAIN_ID ako simulacia.
 import argparse
 import math
 import time
@@ -26,6 +27,7 @@ def main():
     parser.add_argument('y', type=float)
     parser.add_argument('yaw', type=float, nargs='?', default=0.0, help='natocenie [rad]')
     parser.add_argument('--cancel-after', type=float, default=0.0, metavar='S')
+    parser.add_argument('--frame', default='map', help='ramec ciela: map (s --lio) | odom')
     args = parser.parse_args()
 
     rclpy.init()
@@ -36,7 +38,7 @@ def main():
         return
 
     goal = NavigateToPose.Goal()
-    goal.pose.header.frame_id = 'map'
+    goal.pose.header.frame_id = args.frame
     # stamp ostava 0: Nav2 vezme najnovsiu polohu robota
     goal.pose.pose.position.x = args.x
     goal.pose.pose.position.y = args.y

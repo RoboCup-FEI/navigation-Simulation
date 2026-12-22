@@ -2,28 +2,34 @@
 # Spusti celu simulaciu: Isaac Sim (arena + robot) a ROS 2 stranu (popis
 # robota, relay lidaru, RViz, ovladanie cez rqt, volitelne Nav2).
 #
+# Predvoleny robot je caster (Filipov podvozok, pohyb fyzikou cez kolesa, lidar Fairy).
+# Zatial vie len --nav (TEB), --slam a volby Isaacu bez chodca; zvysok je pre MRVK:
+#   ./run.sh --nav --world empty --x 0 --y 0 --yaw 0   caster s Nav2 v prazdnom svete
+#   ./run.sh --mrvk ...      robot MRVK (shoddy), vsetky volby nizsie (bez --mrvk len --nav, --slam,
+#                            --build a volby Isaacu bez chodca)
+#
 #   ./run.sh                 pri prvom behu zbuilduje ws, potom spusti vsetko
 #   ./run.sh --build         najprv prebuilduje ws
 #   ./run.sh --nav           aj Nav2 (ciel cez 2D Goal Pose v RViz)
 #   ./run.sh --nav --slam    aj slam_toolbox (len mapa pre RViz, navigacia ho nepouziva)
-#   ./run.sh --lio           odometriu pocita Super-LIO (Hesai + IMU), nie Isaac; zapne aj --nav
+#   ./run.sh --mrvk --lio           odometriu pocita Super-LIO (Hesai + IMU), nie Isaac; zapne aj --nav
 #                            a SLAM, ciele su v map. Potrebuje zbuildovany ~/lio_ws (LIO_WS).
 #                            Da sa pridat k --follow aj --escort
-#   ./run.sh --nav --planner dwb    lokalny planner: teb (default) | dwb | tr
-#   ./run.sh --model v1      povodny model robota (default v2)
-#   ./run.sh --predictor     segmentacia zeme z Hesai + dynamic_obstacle_predictor
-#   ./run.sh --follow        robot nasleduje cloveka (zapne aj --nav a --predictor)
+#   ./run.sh --mrvk --nav --planner dwb    lokalny planner: teb (default) | dwb | tr
+#   ./run.sh --mrvk --model v1   povodny model MRVK (default v2)
+#   ./run.sh --mrvk --predictor     segmentacia zeme z Hesai + dynamic_obstacle_predictor
+#   ./run.sh --mrvk --follow        robot nasleduje cloveka (zapne aj --nav a --predictor)
 #   ./run.sh --headless      ostatne volby idu do Isaac skriptu
 #                            (--headless, --x, --y, --yaw, --world SUBOR.usd|empty,
 #                             --person "x1,y1 x2,y2", --person-speed M_S)
-#   ./run.sh --world empty --person "3,-3 3,3"   prazdny svet a chodec medzi bodmi
-#   ./run.sh --follow --person arena --spawn-behind 1.0   robot nasleduje chodca A -> B cez dvere
-#   ./run.sh --escort        robot vedie chodca do ciela --escort-goal x,y,yaw (default B v
+#   ./run.sh --mrvk --world empty --person "3,-3 3,3"   prazdny svet a chodec medzi bodmi
+#   ./run.sh --mrvk --follow --person arena --spawn-behind 1.0   robot nasleduje chodca A -> B cez dvere
+#   ./run.sh --mrvk --escort        robot vedie chodca do ciela --escort-goal x,y,yaw (default B v
 #                            arene); zapne aj --nav a --predictor, chodec ide za robotom
 #                            (--person-follows-robot 1.2, ak nie je zadane inak)
-#   ./run.sh --escort --x 8.853 --y -0.187 --yaw 3.133   escort v arene z A do B
-#   ./run.sh --escort --world empty --x 0 --y 0 --yaw 0 --escort-goal 6,4,1.57
-#   ./run.sh --escort --world empty --x 0 --y 0 --yaw 0 --escort-goal "4,0 4,4 0,4 0,0"
+#   ./run.sh --mrvk --escort --x 8.853 --y -0.187 --yaw 3.133   escort v arene z A do B
+#   ./run.sh --mrvk --escort --world empty --x 0 --y 0 --yaw 0 --escort-goal 6,4,1.57
+#   ./run.sh --mrvk --escort --world empty --x 0 --y 0 --yaw 0 --escort-goal "4,0 4,4 0,4 0,0"
 #                            escort po stvorci (body oddelene medzerou, yaw nepovinny)
 #   ... --person-pace 0.3,1.2   chodec ide nahodnym tempom 0.3-1.2 m/s, obcas zastane
 #
@@ -48,7 +54,9 @@ LIO=false
 ESCORT_GOAL=-1.929,2.481,3.008
 SLAM=false
 PLANNER=teb
+ROBOT=caster
 MODEL=v2
+MODEL_SET=false
 ISAAC_ARGS=()
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -61,11 +69,28 @@ while [ $# -gt 0 ]; do
         --escort) ESCORT=true; NAV=true; PREDICTOR=true ;;
         --escort-goal) ESCORT_GOAL="$2"; shift ;;
         --planner) PLANNER="$2"; shift ;;
-        --model) MODEL="$2"; shift ;;
+        --mrvk) ROBOT=mrvk ;;
+        --model) MODEL="$2"; MODEL_SET=true; shift ;;
         *) ISAAC_ARGS+=("$1") ;;
     esac
     shift
 done
+if [ "$ROBOT" = caster ]; then
+    caster_bad=()
+    [ "$LIO" = true ] && caster_bad+=(--lio)
+    [ "$FOLLOW" = true ] && caster_bad+=(--follow)
+    [ "$ESCORT" = true ] && caster_bad+=(--escort)
+    [ "$PREDICTOR" = true ] && caster_bad+=(--predictor)
+    [ "$MODEL_SET" = true ] && caster_bad+=(--model)
+    [ "$PLANNER" != teb ] && caster_bad+=("--planner $PLANNER")
+    for a in "${ISAAC_ARGS[@]}"; do
+        case "$a" in --person*|--spawn-behind) caster_bad+=("$a") ;; esac
+    done
+    if [ ${#caster_bad[@]} -gt 0 ]; then
+        echo "[run.sh] caster does not support yet: ${caster_bad[*]} (use --mrvk)" >&2
+        exit 1
+    fi
+fi
 if [ "$ESCORT" = true ] && [[ " ${ISAAC_ARGS[*]} " != *" --person-follows-robot "* ]]; then
     ISAAC_ARGS+=(--person-follows-robot 1.2)
 fi
@@ -112,7 +137,7 @@ trap cleanup EXIT INT TERM
 
 echo "[run.sh] starting Isaac Sim"
 clean_env ROBOCUP_ROS_DISTRO="$ROS_DISTRO" setsid "$ISAACSIM_PATH/python.sh" "$WS/src/robocup_sim/isaac/robocup_isaac.py" \
-    --model "$MODEL" "${ISAAC_ARGS[@]}" &
+    --robot "$ROBOT" --model "$MODEL" "${ISAAC_ARGS[@]}" &
 ISAAC_PID=$!
 
 echo "[run.sh] waiting for /clock from Isaac (first start can take minutes)"
@@ -132,7 +157,7 @@ if ((t >= STARTUP_TIMEOUT)); then
 fi
 
 echo "[run.sh] starting ROS 2 side"
-ros "exec ros2 launch robocup_sim robocup.launch.py nav:=$NAV planner:=$PLANNER model:=$MODEL predictor:=$PREDICTOR follow:=$FOLLOW escort:=$ESCORT escort_goal:='$ESCORT_GOAL' slam:=$SLAM lio:=$LIO" &
+ros "exec ros2 launch robocup_sim robocup.launch.py robot:=$ROBOT nav:=$NAV planner:=$PLANNER model:=$MODEL predictor:=$PREDICTOR follow:=$FOLLOW escort:=$ESCORT escort_goal:='$ESCORT_GOAL' slam:=$SLAM lio:=$LIO" &
 LAUNCH_PID=$!
 
 wait -n "$ISAAC_PID" "$LAUNCH_PID" || true
