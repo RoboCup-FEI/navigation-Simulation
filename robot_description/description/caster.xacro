@@ -95,15 +95,10 @@
         <cylinder radius="0.1665" length="0.15"/>
       </geometry>
     </visual>
-    <!-- Collision is a sphere, not the 15 cm wide cylinder: a wide flat cylinder
-         touches the ground with both edges, scrubs when turning and the robot
-         turned ~25 % slower than commanded (effective track 0.71 m, not 0.56 m).
-         A sphere touches in one point under the axle, so diff-drive kinematics
-         match. Side effect: the collision sticks out 9 cm further sideways. -->
     <collision>
       <origin xyz="0 0 0"/>
       <geometry>
-        <sphere radius="${wheel_radius}"/>
+        <cylinder radius="0.1665" length="0.15"/>
       </geometry>
     </collision>
     <xacro:cylinder_inertial m="${wheel_mass}" r="${wheel_radius}" h="${wheel_width}">
@@ -140,15 +135,10 @@
         <cylinder radius="0.1665" length="0.15"/>
       </geometry>
     </visual>
-    <!-- Collision is a sphere, not the 15 cm wide cylinder: a wide flat cylinder
-         touches the ground with both edges, scrubs when turning and the robot
-         turned ~25 % slower than commanded (effective track 0.71 m, not 0.56 m).
-         A sphere touches in one point under the axle, so diff-drive kinematics
-         match. Side effect: the collision sticks out 9 cm further sideways. -->
     <collision>
       <origin xyz="0 0 0"/>
       <geometry>
-        <sphere radius="${wheel_radius}"/>
+        <cylinder radius="0.1665" length="0.15"/>
       </geometry>
     </collision>
     <xacro:cylinder_inertial m="${wheel_mass}" r="${wheel_radius}" h="${wheel_width}">
