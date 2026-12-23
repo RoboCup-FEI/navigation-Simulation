@@ -29,4 +29,4 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-exec clean_env "$ISAACSIM_PATH/isaac-sim.sh" --exec "$ROOT/isaac/open_scene.py $SCENE" "$@"
+clean_env "$ISAACSIM_PATH/isaac-sim.sh" --exec "$ROOT/isaac/open_scene.py $SCENE" "$@"
