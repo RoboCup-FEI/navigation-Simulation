@@ -4,7 +4,7 @@
         string creator = "URDF USD Converter v0.3.2"
     }
     defaultPrim = "caster"
-    doc = """Generated from Composed Stage of root layer /home/filip/robocup_ws/navigation-Simulation/isaac/generated/caster/.asset-transformer-zxyikh9b/payloads/base.usd
+    doc = """Generated from Composed Stage of root layer /home/filip/robocup_ws/navigation-Simulation/isaac/generated/caster/.asset-transformer-5p_v1hhe/payloads/base.usd
 """
     endTimeCode = 1000000
     kilogramsPerUnit = 1
@@ -24,7 +24,7 @@ def Xform "caster" (
     kind = "component"
 )
 {
-    float3[] extentsHint = [(-0.623, -0.36, -0.00049998827), (0.24, 0.36, 0.37150005), (3.4028235e38, 3.4028235e38, 3.4028235e38), (-3.4028235e38, -3.4028235e38, -3.4028235e38), (3.4028235e38, 3.4028235e38, 3.4028235e38), (-3.4028235e38, -3.4028235e38, -3.4028235e38), (-0.6205, -0.4465, -7.844819e-9), (0.24, 0.4465, 0.37150005)]
+    float3[] extentsHint = [(-0.623, -0.36, -0.00049998827), (0.24, 0.36, 0.37150005), (3.4028235e38, 3.4028235e38, 3.4028235e38), (-3.4028235e38, -3.4028235e38, -3.4028235e38), (3.4028235e38, 3.4028235e38, 3.4028235e38), (-3.4028235e38, -3.4028235e38, -3.4028235e38), (-0.6205, -0.35500002, -4.712908e-9), (0.24, 0.35500002, 0.37150005)]
 
     def Scope "Materials"
     {
@@ -94,11 +94,17 @@ def Xform "caster" (
                         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
                     }
 
-                    def Sphere "sphere" (
+                    def Cylinder "cylinder_1" (
                         prepend apiSchemas = ["PhysicsCollisionAPI"]
+                        displayName = "cylinder"
+                        uiHints = {
+                            string displayName = "cylinder"
+                        }
                     )
                     {
-                        float3[] extent = [(-0.1665, -0.1665, -0.1665), (0.1665, 0.1665, 0.1665)]
+                        uniform token axis = "Z"
+                        float3[] extent = [(-0.1665, -0.1665, -0.075), (0.1665, 0.1665, 0.075)]
+                        double height = 0.15
                         uniform token purpose = "guide"
                         double radius = 0.1665
                         quatf xformOp:orient = (1, 0, 0, 0)
@@ -155,11 +161,17 @@ def Xform "caster" (
                         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
                     }
 
-                    def Sphere "sphere" (
+                    def Cylinder "cylinder_1" (
                         prepend apiSchemas = ["PhysicsCollisionAPI"]
+                        displayName = "cylinder"
+                        uiHints = {
+                            string displayName = "cylinder"
+                        }
                     )
                     {
-                        float3[] extent = [(-0.1665, -0.1665, -0.1665), (0.1665, 0.1665, 0.1665)]
+                        uniform token axis = "Z"
+                        float3[] extent = [(-0.1665, -0.1665, -0.075), (0.1665, 0.1665, 0.075)]
+                        double height = 0.15
                         uniform token purpose = "guide"
                         double radius = 0.1665
                         quatf xformOp:orient = (1, 0, 0, 0)
