@@ -7,9 +7,8 @@
 > Táto vetva je priamym pokračovaním Filipovej vetvy `ros2-jazzy-isaac-sim`.
 
 Simulácia robotov caster (predvolený) a MRVK „shoddy“ (`--mrvk`) v Isaac Sim,
-v aréne RoboCup@Home HCC alebo v prázdnom svete. MRVK má Nav2, lokalizáciu zo
-Super-LIO, predikciu prekážok, nasledovanie a sprevádzanie človeka; caster
-zatiaľ Nav2 s presnou odometriou.
+v aréne RoboCup@Home HCC alebo v prázdnom svete. Oba majú Nav2 a lokalizáciu zo
+Super-LIO, MRVK aj predikciu prekážok, nasledovanie a sprevádzanie človeka.
 ROS 2 Jazzy · Isaac Sim 6.2 · Ubuntu 24.04
 
 ## Inštalácia
@@ -41,7 +40,7 @@ bodov, ktoré nesedia na rovine). Bez neho si Super-LIO postupne nakloní mapu.
 Výstup 200 Hz navyše po každom skene dopočíta všetky vzorky IMU (pôvodne ich
 preskočil a poloha pri náraze na chvíľu uskočila).
 Na jazde A → B → A (30 m) klesla najväčšia chyba z 17 na 3 cm. Šumy IMU v
-`config/lio/hesai_sim.yaml` platia pre simulované IMU, na robote ich treba zmeniť.
+`config/lio/hesai_sim.yaml` a `fairy_sim.yaml` (caster) platia pre simulované IMU, na robote ich treba zmeniť.
 Robot musí pri štarte pár sekúnd stáť.
 
 ## Spustenie
@@ -51,9 +50,10 @@ Caster (predvolený robot):
 ```bash
 ./run.sh --world empty --x 0 --y 0 --yaw 0          # prázdny svet, RViz, ovládanie cez rqt
 ./run.sh --nav --world empty --x 0 --y 0 --yaw 0    # + Nav2 (TEB), ciele v odom
+./run.sh --lio --x 8.853 --y -0.187 --yaw 3.133     # aréna: Nav2 a SLAM, odometria zo Super-LIO, ciele v map
 ```
 
-Caster zatiaľ podporuje len `--nav`, `--slam`, `--build`, `--headless`, `--world`
+Caster zatiaľ podporuje len `--nav`, `--slam`, `--lio`, `--build`, `--headless`, `--world`
 a `--x/--y/--yaw`. Ostatné voľby sú pre MRVK a `run.sh` ich s casterom odmietne.
 
 MRVK:
@@ -92,7 +92,11 @@ popisuje [docs/navigate_to_pose.md](docs/navigate_to_pose.md).
   RoboSense Fairy, vpredu a vzadu, sklopené nadol (`/rslidar_points_front`,
   `/rslidar_points_rear`, IMU predného `/rslidar_imu`); ich poloha je zatiaľ
   približná. `self_filter.py` vyhodí z mračien odrazy od vlastného tela,
-  opraví ich časovanie pri otáčaní (deskew ako pri Hesai) a `/scan_front`, `/scan_rear` sú rezy od 5 cm nad zemou. `/odom` a TF `odom → base_footprint` sú presná póza z fyziky.
+  opraví ich časovanie pri otáčaní (deskew ako pri Hesai) a `/scan_front`,
+  `/scan_rear` sú rezy od 5 cm nad zemou; `scan_merge.py` ich pre SLAM spojí do
+  `/scan`. IMU sa počíta z pózy robota, lebo akcelerometer z Isaacu má pri jazde
+  falošné špičky a Super-LIO sa s ním rozišlo. Bez `--lio` sú `/odom` a TF
+  `odom → base_footprint` presná póza z fyziky.
   Nav2 berie `nav2_params_teb.yaml` a k nemu `nav2_params_caster.yaml`: presný
   pôdorys z geometrie robota (šírka 0.73 m), bez tvrdej rezervy pri prekážkach
   (len mäkká penalizácia v TEB od 8 cm), zrýchlenia. Dverami s pevnou zárubňou
@@ -103,7 +107,8 @@ popisuje [docs/navigate_to_pose.md](docs/navigate_to_pose.md).
   riadenom cez `/cmd_vel`. `/odom` je presná svetová póza, rámec `odom` je
   rámec arény (s `--lio` ide presná póza len na `/ground_truth/odom`).
 - **Lokalizácia** (`--lio`): `map → odom` slam_toolbox, `odom → base_link`
-  Super-LIO z Hesai a IMU (200 Hz). `hesai_lio_points.py` pridá bodom čas
+  (caster `base_footprint`) Super-LIO z Hesai, na casteri z predného Fairy, a IMU
+  (200 Hz). `hesai_lio_points.py` pridá bodom čas
   a kanál, `lio_odom.py` prevedie výstup na `/odom` a TF. Počiatok je štartová
   póza robota v aréne, takže súradnice v `map` sedia s arénou.
 - **Chodec** (`--person`): postava z IsaacSim Replicator Agent, ktorá chodí
@@ -161,7 +166,7 @@ popisuje [docs/navigate_to_pose.md](docs/navigate_to_pose.md).
 - Sprevádzanie človeka (`--escort`) ako samostatný node.
 - Lokalizácia `--lio`: odometria zo Super-LIO (patch s robustnými váhami
   a integráciou všetkých vzoriek IMU), `map → odom` zo slam_toolboxu, ciele
-  v `map`. V aréne chyba polohy do ~6 cm.
+  v `map`. V aréne chyba polohy do ~6 cm (MRVK) a ~5 cm (caster).
 - Návod a príklad klienta pre `/navigate_to_pose` v `docs/`.
 - slam_toolbox len s `--slam`, lebo do mapy zapisoval prechádzajúcich ľudí
   ako steny.
@@ -173,8 +178,9 @@ popisuje [docs/navigate_to_pose.md](docs/navigate_to_pose.md).
 ## Známe obmedzenia
 
 - Bez `--lio` beží navigácia v `odom` a globálna lokalizácia nie je.
-- Caster zatiaľ nemá `--lio`, chodca, nasledovanie ani sprevádzanie. Nav2
-  s ním je v aréne vyskúšaný len cez dvere medzi recepciou a chodbou.
+- Caster zatiaľ nemá chodca, nasledovanie ani sprevádzanie. Nav2
+  s ním je v aréne vyskúšaný cez dvere medzi recepciou a chodbou a hornými
+  dverami; do bodu B cez posuvné dvere neprejde.
 - Poloha dvoch lidarov castera je približná, konečná montáž sa ešte rieši.
 - Kolízia chodca je len trigger, robot cez neho prejde.
 - Nasledovanie a sprevádzanie sú beta verzie: otestované len na niekoľkých

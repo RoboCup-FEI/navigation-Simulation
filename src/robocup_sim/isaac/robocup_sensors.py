@@ -1,4 +1,4 @@
-# Senzory modelu v2 (robot_v2.urdf.xacro) v Isaac Sim, parametre podla
+# Senzory MRVK modelu v2 (robot_v2.urdf.xacro) v Isaac Sim, parametre podla
 # specifikacii vyrobcov:
 #   Hesai XT16               -> /hesai/points_raw  (PointCloud2, hesai_frame); casovanie
 #                               opravuje scripts/hesai_deskew.py -> /hesai/points
@@ -9,6 +9,8 @@
 #     kontakte so zarubnou hlasil nastavenu rychlost, nie skutocny pohyb (gyro sa na
 #     trase A -> B rozislo s natocenim o 8 deg). Super-LIO potrebuje IMU, ktora s
 #     pohybom lidaru sedi.
+#     Rovnako sa pocita IMU castera (/rslidar_imu): akcelerometer z Isaacu mal pri jazde
+#     spicky az 100 m/s^2 bez skutocneho pohybu a Super-LIO sa s nim rozislo.
 #     Samotny Livox lidar sa nesimuluje: solid state lidar s vlastnymi lucmi
 #     v Isaac Sim 6.2 nepublikoval ziadne data.
 #   Basler a2A1920-160ucPRO  -> /camera/image_raw, /camera/camera_info
@@ -140,11 +142,10 @@ def create_basler(stage, path, optical_pose):
 class PoseImu:
     """IMU zo skutocneho pohybu robota, step() v kazdom kroku fyziky (pred krokom)."""
 
-    def __init__(self, urdf, frame, topic, dt):
+    def __init__(self, mount, frame, topic, dt):  # mount = poza senzora v base_link (Gf.Matrix4d)
         import rclpy
         from rclpy.node import Node
         from sensor_msgs.msg import Imu
-        mount = frame_pose(urdf, frame)
         self.offset = np.array(mount.ExtractTranslation())
         # Gf ma riadkove vektory: transpozicia da stlpcovu maticu senzor -> base_link
         self.mount = np.array(mount.ExtractRotationMatrix()).T

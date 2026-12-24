@@ -1,0 +1,45 @@
+# Super-LIO pre castera: predny RoboSense Fairy a jeho vstavane IMU (200 Hz, v simulacii
+# pocitane z pozy robota, PoseImu v robocup_sensors.py).
+# Vstupy: /rslidar_points_front/lio (scripts/hesai_lio_points.py) a /rslidar_imu.
+# Vychadza z hesai_sim.yaml (tam su vysvetlene plane_thresh, robust_width a sumy IMU).
+# lidar_imu je jednotkova: IMU je v assete Fairy v pociatku merania lidaru. Sklon lidaru
+# vyriesi zarovnanie podla gravitacie (kf_align_gravity) a montaz z TF v lio_odom.py.
+super_lio:
+  ros__parameters:
+    lio.map.save_map: false
+    lio.ros.lidar_topic: "/rslidar_points_front/lio"
+    lio.ros.imu_topic: "/rslidar_imu"
+
+    lio.sensor.lidar_type: 2
+    lio.sensor.blind: 0.4
+    lio.sensor.maxrange: 40.0
+    lio.sensor.filter_rate: 1
+    lio.sensor.enable_downsample: true
+    lio.sensor.voxel_fliter_size: 0.1
+    lio.sensor.gravity_norm: 9.80665
+    lio.sensor.imu_type: 1
+    lio.sensor.imu_na: 0.001
+    lio.sensor.imu_ng: 0.00001
+    lio.sensor.imu_nba: 0.0000001
+    lio.sensor.imu_nbg: 0.00000001
+
+    lio.extrinsic.lidar_imu: [0.0, 0.0, 0.0,
+                              1.0, 0.0, 0.0,
+                              0.0, 1.0, 0.0,
+                              0.0, 0.0, 1.0]
+    lio.extrinsic.odom_robo: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+    lio.hash_map.hash_capacity: 1000000
+    lio.hash_map.vox_resolution: 0.25
+
+    lio.kf.kf_type: 0
+    lio.kf.kf_max_iterations: 4
+    lio.kf.kf_align_gravity: true
+    lio.kf.kf_quit_eps: 0.001
+    lio.kf.plane_thresh: 0.03
+    lio.kf.robust_width: 0.02
+
+    lio.output.map: false
+    lio.output.dense: false
+    lio.output.pub_step: 10
+    lio.eva.timer: false

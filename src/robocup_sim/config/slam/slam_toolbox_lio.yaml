@@ -5,6 +5,10 @@
 # posunul map az o 26 cm. Ak by odometria driftovala viac, zvysit *_variance_penalty.
 slam_toolbox:
   ros__parameters:
+    # map -> odom plati do casu skenu + transform_timeout. S 0.2 s na casteri obcas meskal o
+    # 5-65 ms (raz aj s 0.5 s), controller nevedel previest plan do odom a zbytocne spustal zotavenie.
+    transform_timeout: 1.0
+
     max_laser_range: 12.0
     scan_buffer_size: 30
     scan_buffer_maximum_scan_distance: 10.0

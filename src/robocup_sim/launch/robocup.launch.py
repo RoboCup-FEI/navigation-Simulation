@@ -4,8 +4,9 @@
 #   ros2 launch robocup_sim robocup.launch.py [nav:=true planner:=teb|dwb|tr] [predictor:=true]
 #                                             [follow:=true | escort:=true escort_goal:=x,y,yaw]
 # robot:=caster (predvolene) | mrvk. Caster: popis z caster_description, /scan_front a
-# /scan_rear z dvoch lidarov Fairy (/rslidar_points_front, _rear), Nav2 len s TEB, zatial bez lio, prediktora, follow a escortu.
-# lio:=true (MRVK): odom -> base_link pocita Super-LIO (Hesai + IMU, workspace ~/lio_ws), map -> odom
+# /scan_rear z dvoch lidarov Fairy (/rslidar_points_front, _rear), Nav2 len s TEB, zatial bez prediktora, follow a escortu.
+# lio:=true: odom -> robot pocita Super-LIO (MRVK Hesai + IMU, caster predny Fairy a jeho
+# IMU; workspace ~/lio_ws), map -> odom
 # slam_toolbox a Nav2 ma ciele v map. Isaac musi bezat s --lio, inak TF publikuju dvaja.
 import math
 import os
@@ -27,7 +28,7 @@ from launch_ros.parameter_descriptions import ParameterValue
 from lifecycle_msgs.msg import Transition
 
 
-CASTER_UNSUPPORTED = ('lio', 'predictor', 'follow', 'escort')
+CASTER_UNSUPPORTED = ('predictor', 'follow', 'escort')
 
 
 def check_robot(context):
@@ -124,26 +125,50 @@ def generate_launch_description():
                 condition=LaunchConfigurationEquals('robot', 'caster'),
             ),
         ]
-    lio = IfCondition(LaunchConfiguration('lio'))
+    # slam_toolbox berie len jeden scan
+    scan_merge = Node(
+        package='robocup_sim', executable='scan_merge.py', output='screen',
+        parameters=[use_sim_time], condition=LaunchConfigurationEquals('robot', 'caster'),
+    )
+
+    def lio_robot(name):
+        return IfCondition(PythonExpression(
+            ["'", LaunchConfiguration('lio'), "' == 'true' and '", robot, f"' == '{name}'"]))
+
     hesai_lio_points = Node(
         package='robocup_sim', executable='hesai_lio_points.py', name='hesai_lio_points',
         output='screen', parameters=[use_sim_time],
         remappings=[('points_in', '/hesai/points_raw'), ('points_out', '/hesai/points_lio')],
-        condition=lio,
+        condition=lio_robot('mrvk'),
     )
-    super_lio = Node(
+    # 1.35 MB cloud: kazdy 4. azimut a 2. kanal = do 512 kB (preco, pise hesai_lio_points.py)
+    fairy_lio_points = Node(
+        package='robocup_sim', executable='hesai_lio_points.py', name='fairy_lio_points',
+        output='screen',
+        parameters=[use_sim_time, {'top_elevation_deg': 16.0, 'elevation_step_deg': 32.0 / 95.0,
+                                   'rings': 96, 'azimuth_step_deg': 0.25, 'column_step': 4,
+                                   'ring_step': 2, 'reliable': True,
+                                   'box': [-0.66, 0.29, -0.39, 0.39]}],
+        remappings=[('points_in', '/rslidar_points_front'),
+                    ('points_out', '/rslidar_points_front/lio')],
+        condition=lio_robot('caster'),
+    )
+    lio_params = {'mrvk': 'hesai_sim.yaml', 'caster': 'fairy_sim.yaml'}
+    super_lio = [Node(
         package='super_lio', executable='super_lio_node', name='super_lio', output='screen',
-        parameters=[os.path.join(pkg, 'config', 'lio', 'hesai_sim.yaml'), use_sim_time],
+        parameters=[os.path.join(pkg, 'config', 'lio', lio_params[name]), use_sim_time],
         # jeho TF world -> imu nepatri do stromu robota
         remappings=[('/tf', '/lio/tf')],
-        condition=lio,
-    )
-    lio_odom = Node(
+        condition=lio_robot(name),
+    ) for name in lio_params]
+    # koren TF stromu castera je base_footprint
+    lio_odom = [Node(
         package='robocup_sim', executable='lio_odom.py', name='lio_odom', output='screen',
-        parameters=[use_sim_time, {'imu_frame': 'livox_frame',
+        parameters=[use_sim_time, {'imu_frame': imu_frame, 'base_frame': base_frame,
                                    'initial_pose_topic': '/ground_truth/odom'}],
-        condition=lio,
-    )
+        condition=lio_robot(name),
+    ) for name, imu_frame, base_frame in (('mrvk', 'livox_frame', 'base_link'),
+                                          ('caster', 'lidar_front_link', 'base_footprint'))]
     goal_frame = PythonExpression(["'map' if '", LaunchConfiguration('lio'), "' == 'true' else 'odom'"])
     rviz = Node(
         package='rviz2', executable='rviz2', output='screen',
@@ -260,10 +285,12 @@ def generate_launch_description():
         OpaqueFunction(function=check_robot),
         robot_state_publisher,
         *caster_scans,
+        scan_merge,
         scan_relay,
         hesai_lio_points,
-        super_lio,
-        lio_odom,
+        fairy_lio_points,
+        *super_lio,
+        *lio_odom,
         hesai_deskew,
         hesai_to_scan,
         rviz,

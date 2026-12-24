@@ -3,7 +3,7 @@
 #
 #   python3 navigate_to_pose_example.py X Y [YAW] [--cancel-after S] [--frame odom]
 #
-# Posle ciel v ramci map (--frame odom pre simulaciu bez --lio, napr. caster), kazdu
+# Posle ciel v ramci map (--frame odom pre simulaciu bez --lio), kazdu
 # sekundu vypise zostavajucu vzdialenost a na konci stav akcie (SUCCEEDED / ABORTED /
 # CANCELED) s error_code. S --cancel-after ciel po S sekundach zrusi. Potrebuje ROS 2
 # Jazzy a rovnaky RMW a ROS_DOMAIN_ID ako simulacia.

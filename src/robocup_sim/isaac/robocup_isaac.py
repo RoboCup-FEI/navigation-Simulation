@@ -3,8 +3,8 @@
 # --robot caster (predvolene): robot z caster/robot/caster.usda (prevzaty z Filipovej vetvy
 # caster-develop, popis v src/caster_description). Hybe sa fyzikou: /cmd_vel -> diferencialny
 # regulator -> rychlost hnacich kolies, castery su volne. Z jeho Action Graphov ostava lidar
-# dvoch RoboSense Fairy (/rslidar_points_front a _rear, frame lidar_front_link a lidar_rear_link)
-# a IMU predneho (/rslidar_imu, kazdy krok fyziky);
+# dvoch RoboSense Fairy (/rslidar_points_front a _rear, frame lidar_front_link a lidar_rear_link);
+# IMU predneho (/rslidar_imu) sa pocita z pozy robota (PoseImu v robocup_sensors.py),
 # klavesnicu, /clock a TF kolies nahradzaju grafy tu (TF kolies robi robot_state_publisher
 # z /joint_states). /odom a TF odom -> base_footprint je presna poza z fyziky.
 #
@@ -26,7 +26,7 @@
 #   env -i HOME=$HOME DISPLAY=$DISPLAY XAUTHORITY=$XAUTHORITY PATH=/usr/bin:/bin \
 #     ~/isaacsim/python.sh src/robocup_sim/isaac/robocup_isaac.py
 #
-# --lio (len MRVK): odometriu pocita Super-LIO na ROS strane (robocup.launch.py lio:=true). Isaac potom
+# --lio: odometriu pocita Super-LIO na ROS strane (robocup.launch.py lio:=true). Isaac potom
 # nepublikuje TF odom -> base_link a presnu pozu dava len na /ground_truth/odom (startova
 # poza a porovnanie presnosti).
 #
@@ -91,10 +91,10 @@ PERSON_ROUTES = {
 }
 PERSON = [tuple(float(v) for v in p.split(','))
           for p in PERSON_ROUTES.get(args.person, args.person).split()]
-if args.robot == 'caster' and (args.lio or args.person or args.spawn_behind
+if args.robot == 'caster' and (args.person or args.spawn_behind
                                or args.person_follows_robot):
-    parser.error('--lio a chodec su zatial len pre --robot mrvk')
-if args.lio and args.model == 'v1':
+    parser.error('chodec je zatial len pre --robot mrvk')
+if args.lio and args.robot == 'mrvk' and args.model == 'v1':
     parser.error('--lio potrebuje 3D lidar a IMU (--model v2)')
 if len(PERSON) == 1 and not args.person_follows_robot:
     parser.error('--person potrebuje aspon dva body')
@@ -123,7 +123,7 @@ import omni.graph.core as og
 import omni.usd
 import usdrt.Sdf
 from isaacsim.asset.importer.urdf.impl import URDFImporter, URDFImporterConfig
-from isaacsim.core.experimental.prims import Articulation
+from isaacsim.core.experimental.prims import Articulation, RigidPrim
 from isaacsim.core.rendering_manager import RenderingManager, ViewportManager
 from isaacsim.core.simulation_manager import SimulationEvent, SimulationManager
 from isaacsim.ros2.nodes import (Ros2ClockGraphConfig, Ros2RtxLidarGraphConfig,
@@ -140,7 +140,7 @@ SCAN_FRAME = 'lidar_frame'  # 2D lidar modelu v1
 # v2: fyzika 200 Hz, IMU Livoxu publikuje pri kazdom kroku (BMI088 ma 200 Hz; 5 ms deli aj
 # 100 ms snimok lidaru), render 50 Hz (4 kroky fyziky na snimok), aby sa kamera a lidary
 # nekreslili 200x za sekundu
-# caster rovnako: IMU lidaru Fairy publikuje Filipov graf pri kazdom kroku fyziky
+# caster rovnako: IMU lidaru Fairy
 FAST_PHYSICS = args.robot == 'caster' or args.model == 'v2'
 PHYSICS_DT = 1.0 / 200.0 if FAST_PHYSICS else 1.0 / 60.0
 RENDERING_DT = 1.0 / 50.0 if FAST_PHYSICS else 1.0 / 60.0
@@ -154,10 +154,12 @@ WHEEL_CLEARANCE = 0.005
 CASTER_USD = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'caster', 'robot', 'caster.usda')
 CASTER = '/caster'
 CASTER_CHASSIS = CASTER + '/Geometry/base_footprint/base_link'  # koren artikulacie
+CASTER_IMU = CASTER_CHASSIS + '/lidar_front_link/robosense_fairy/imu'
 # base_link je v caster.xacro 0.1915 m nad base_footprint (polomer kolesa + 0.025)
 CASTER_BASE_HEIGHT = 0.1915
-# Filipove grafy nahradene tymi tu: klavesnica by bola druhy regulator tych istych kolies
-CASTER_OFF_GRAPHS = ('teleop', 'ros_clock', 'ros_tf')
+# Filipove grafy nahradene tymi tu: klavesnica by bola druhy regulator tych istych kolies,
+# IMU z Isaacu pri jazde klame (robocup_sensors.py)
+CASTER_OFF_GRAPHS = ('teleop', 'ros_clock', 'ros_tf', 'ros_imu')
 # hodnoty z Filipovho teleop grafu; rozchod 0.71, nie 0.56 z caster.xacro: siroke valce
 # kolies pri otacani dru oboma okrajmi a robot sa otacal o ~25 % pomalsie (Filip)
 CASTER_DRIVE = {'wheelRadius': 0.1665, 'wheelDistance': 0.71, 'maxLinearSpeed': 1.0,
@@ -449,7 +451,7 @@ def create_caster_graph():
                 ('Odom.inputs:chassisPrim', chassis),
                 ('Pose.inputs:prim', chassis),
                 ('BaseHeight.inputs:value', (0.0, 0.0, CASTER_BASE_HEIGHT)),
-                ('PubOdom.inputs:topicName', '/odom'),
+                ('PubOdom.inputs:topicName', '/ground_truth/odom' if args.lio else '/odom'),
                 ('PubOdom.inputs:odomFrameId', 'odom'),
                 ('PubOdom.inputs:chassisFrameId', 'base_footprint'),
                 ('PubTF.inputs:parentFrameId', 'odom'),
@@ -472,7 +474,8 @@ def create_caster_graph():
                 ('Drive.outputs:velocityCommand', 'Wheels.inputs:velocityCommand'),
                 ('Tick.outputs:tick', 'Odom.inputs:execIn'),
                 ('Odom.outputs:execOut', 'PubOdom.inputs:execIn'),
-                ('Odom.outputs:execOut', 'PubTF.inputs:execIn'),
+                # s --lio dava TF odom -> base_footprint lio_odom.py
+                *([] if args.lio else [('Odom.outputs:execOut', 'PubTF.inputs:execIn')]),
                 # base_footprint: fyzika hybe len base_link, footprint je o CASTER_BASE_HEIGHT nizsie
                 ('Pose.outputs:translation', 'Footprint.inputs:a'),
                 ('BaseHeight.inputs:value', 'Footprint.inputs:b'),
@@ -609,7 +612,8 @@ def main():
 
     imu = None
     if args.model == 'v2':
-        imu = robocup_sensors.PoseImu(urdf, 'livox_frame', '/livox/imu', PHYSICS_DT)
+        imu = robocup_sensors.PoseImu(robocup_sensors.frame_pose(urdf, 'livox_frame'),
+                                      'livox_frame', '/livox/imu', PHYSICS_DT)
     base = KinematicBase(articulation, height, imu)
     SimulationManager.register_callback(lambda dt, context: base.step(),
                                         event=SimulationEvent.PHYSICS_PRE_STEP)
@@ -639,6 +643,27 @@ def main():
     app_utils.stop()
 
 
+def start_caster_imu(stage):
+    # /rslidar_imu z pozy robota, nie zo senzora IMU v assete (preco, pise robocup_sensors.py)
+    import robocup_sensors
+    cache = UsdGeom.XformCache()
+    mount = cache.ComputeRelativeTransform(stage.GetPrimAtPath(CASTER_IMU),
+                                           stage.GetPrimAtPath(CASTER_CHASSIS))[0]
+    imu = robocup_sensors.PoseImu(mount.RemoveScaleShear(), 'lidar_front_link', '/rslidar_imu',
+                                  PHYSICS_DT)
+    # vytvorit pred play(): RigidPrim meni prim a pocas kroku fyziky by rozbil artikulaciu
+    body = RigidPrim(CASTER_CHASSIS)
+
+    def step(dt, context):
+        if not body.is_physics_tensor_entity_valid():
+            return
+        positions, orientations = body.get_world_poses()
+        imu.step(SimulationManager.get_simulation_time(), positions.numpy()[0],
+                 orientations.numpy()[0])
+
+    SimulationManager.register_callback(step, event=SimulationEvent.PHYSICS_PRE_STEP)
+
+
 def run_caster(stage):
     add_caster(stage)
     SimulationManager.setup_simulation(dt=PHYSICS_DT, device='cpu')
@@ -647,6 +672,7 @@ def run_caster(stage):
     create_ros2_clock_graph(Ros2ClockGraphConfig(graph_path='/Graph/ROS_Clock'))
     create_caster_graph()
     simulation_app.update()
+    start_caster_imu(stage)
     app_utils.play()
     simulation_app.update()
     print('[robocup_isaac] simulation running', flush=True)

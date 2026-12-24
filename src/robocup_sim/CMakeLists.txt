@@ -11,6 +11,7 @@ install(PROGRAMS
   scripts/hesai_lio_points.py
   scripts/lio_odom.py
   scripts/self_filter.py
+  scripts/scan_merge.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

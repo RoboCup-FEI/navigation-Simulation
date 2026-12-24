@@ -3,17 +3,25 @@
 Návod pre tímy, ktoré posielajú robotu ciele (AI&HMI, Middleman). Simulácia
 slúži ako testovací server pre `/navigate_to_pose`.
 
-Simulácia beží s robotom MRVK v aréne RoboCup@Home, nie s casterom. Predvolený robot
-v `run.sh` je caster, preto príkaz nižšie obsahuje `--mrvk`.
+Simulácia beží s casterom v aréne RoboCup@Home. Starší robot MRVK má rovnaké
+rozhranie, spustí sa pridaním `--mrvk`.
 
 ## Spustenie
+
+Kód je vo vetve `sim-navigation` repozitára `RoboCup-FEI/navigation-Simulation`
+(do `main` zatiaľ nie je zlúčený). Použite jej najnovší commit; `--lio` pre castera
+v commite `fd1d435` a starších nie je.
+
+```bash
+git clone -b sim-navigation git@github.com:RoboCup-FEI/navigation-Simulation.git ~/robocup_ws
+```
 
 Potrebné: Ubuntu 24.04, ROS 2 Jazzy, Isaac Sim 6.2 a zbuildovaný Super-LIO
 (inštalácia v [README](../README.md#inštalácia)).
 
 ```bash
 cd ~/robocup_ws
-./run.sh --mrvk --lio --x 8.853 --y -0.187 --yaw 3.133
+./run.sh --lio --x 8.853 --y -0.187 --yaw 3.133
 ```
 
 Robot štartuje v bode A arény. Akcia je pripravená, keď
@@ -149,15 +157,18 @@ dostane svoju skutočnú polohu).
 | horná miestnosť | 3.3 | 3.4 | 1.5 |
 | za prvými dverami | 1.6 | -1.4 | -1.0 |
 
-Robot nimi v teste prešiel postupne (A, tri body, B, späť do A) bez chyby.
+Caster v teste prešiel všetky body okrem B. **Do B sa caster nedostane**: vedú tam
+posuvné dvere pri (-0,3; 1,87), ktoré nie sú úplne otvorené (0,81 m), a cieľ skončí
+`ABORTED`. Hodí sa to ako test nedosiahnuteľného cieľa. MRVK do B prejde.
 
 ## Ako sa navigácia správa
 
-Overené v simulácii s `--lio`:
+Overené v simulácii s `--lio` (príchod, zrušenie, cieľ mimo arény a rýchlosti
+s casterom, ostatné s MRVK):
 
-- **Príchod:** do 0,2 m od cieľa za pár sekúnd (z hornej miestnosti do B
+- **Príchod:** do 0,2 m od cieľa (cez dvere medzi recepciou a chodbou
   asi 10 s), robot ide najviac 1 m/s.
-- **Zrušenie:** `CANCELED` hneď a robot do 1 s stojí.
+- **Zrušenie:** `CANCELED` hneď, robot potom do 1 s stojí (čas zastavenia meraný s MRVK).
 - **Nový cieľ počas jazdy** nahradí starý. Pôvodný klient dostane `ABORTED`
   s `error_code` 0, nie `CANCELED`.
 - **Cieľ mimo arény** (ďalej než asi 15 m od robota): `ABORTED` s kódom 204
@@ -169,8 +180,8 @@ Overené v simulácii s `--lio`:
   to vzdá a skúša zotavenie; po 6 neúspešných pokusoch `ABORTED`.
   `number_of_recoveries` počíta každý krok zotavenia, preto môže byť vyššie než 6.
 - **Fyzické zastavenie** sa samostatne nehlási. Sledujte `/odom`
-  (`nav_msgs/Odometry`, v simulácii asi 185 Hz): `twist.twist.linear.x` a
-  `angular.z` blízko nuly. Rýchlosti sú merané (Super-LIO), nie príkazy.
+  (`nav_msgs/Odometry`, 200 Hz v čase simulácie): `twist.twist.linear.x` a
+  `angular.z` blízko nuly (v teste do 0,005). Rýchlosti sú merané (Super-LIO), nie príkazy.
 - **Prekážky a ľudia:** robot ich obchádza. Človeka, ktorý stojí priamo na
   cieli, nedosiahne a skončí `ABORTED`.
 

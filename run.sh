@@ -3,16 +3,16 @@
 # robota, relay lidaru, RViz, ovladanie cez rqt, volitelne Nav2).
 #
 # Predvoleny robot je caster (Filipov podvozok, pohyb fyzikou cez kolesa, lidar Fairy).
-# Zatial vie len --nav (TEB), --slam a volby Isaacu bez chodca; zvysok je pre MRVK:
+# Zatial vie len --nav (TEB), --slam, --lio a volby Isaacu bez chodca; zvysok je pre MRVK:
 #   ./run.sh --nav --world empty --x 0 --y 0 --yaw 0   caster s Nav2 v prazdnom svete
 #   ./run.sh --mrvk ...      robot MRVK (shoddy), vsetky volby nizsie (bez --mrvk len --nav, --slam,
-#                            --build a volby Isaacu bez chodca)
+#                            --lio, --build a volby Isaacu bez chodca)
 #
 #   ./run.sh                 pri prvom behu zbuilduje ws, potom spusti vsetko
 #   ./run.sh --build         najprv prebuilduje ws
 #   ./run.sh --nav           aj Nav2 (ciel cez 2D Goal Pose v RViz)
 #   ./run.sh --nav --slam    aj slam_toolbox (len mapa pre RViz, navigacia ho nepouziva)
-#   ./run.sh --mrvk --lio           odometriu pocita Super-LIO (Hesai + IMU), nie Isaac; zapne aj --nav
+#   ./run.sh --lio           odometriu pocita Super-LIO (3D lidar + IMU), nie Isaac; zapne aj --nav
 #                            a SLAM, ciele su v map. Potrebuje zbuildovany ~/lio_ws (LIO_WS).
 #                            Da sa pridat k --follow aj --escort
 #   ./run.sh --mrvk --nav --planner dwb    lokalny planner: teb (default) | dwb | tr
@@ -77,7 +77,6 @@ while [ $# -gt 0 ]; do
 done
 if [ "$ROBOT" = caster ]; then
     caster_bad=()
-    [ "$LIO" = true ] && caster_bad+=(--lio)
     [ "$FOLLOW" = true ] && caster_bad+=(--follow)
     [ "$ESCORT" = true ] && caster_bad+=(--escort)
     [ "$PREDICTOR" = true ] && caster_bad+=(--predictor)
