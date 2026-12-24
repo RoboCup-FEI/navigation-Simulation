@@ -11,7 +11,7 @@ Usage (from any folder, no ROS sourced):
     ~/isaacsim/python.sh src/robocup_sim/isaac/caster/import_robot.py [--ros-distro jazzy]
 
 Steps:
-    1. xacro -> temporary URDF
+    1. xacro -> temporary URDF (without the RViz visuals of the lidar frames)
     2. URDF -> USD with the Isaac Sim URDF importer (mobile base, fixed joints
        kept, velocity-driven wheels)
     3. select the PhysX physics variant and set the wheel motor torque limit
@@ -67,6 +67,22 @@ def run_xacro(urdf_path):
              f' && xacro "{XACRO}" > "{urdf_path}"'],
             env={'HOME': os.path.expanduser('~'), 'PATH': '/usr/bin:/bin'},
             check=True)
+    strip_lidar_visuals(urdf_path)
+
+
+def strip_lidar_visuals(urdf_path):
+    """Drop the visuals of the lidar frames (robocup_ws).
+
+    They are only the Fairy housing for RViz. With a visual the importer makes the frame
+    a separate massless rigid body on a fixed joint (PhysX then gives it 1 kg); without it
+    the frame stays an empty Xform and the housing comes from the Fairy asset."""
+    import xml.etree.ElementTree as ET
+    tree = ET.parse(urdf_path)
+    for link in tree.getroot().findall('link'):
+        if link.get('name').startswith('lidar_'):
+            for visual in link.findall('visual'):
+                link.remove(visual)
+    tree.write(urdf_path)
 
 
 def import_urdf(urdf_path):
@@ -78,7 +94,7 @@ def import_urdf(urdf_path):
     cfg.usd_path = GEN_DIR
     cfg.fix_base = False              # mobile robot: not pinned to the world
     cfg.robot_type = 'Wheeled'
-    cfg.merge_fixed_joints = False    # keep empty frames like lidar_link, imu_link, gps
+    cfg.merge_fixed_joints = False    # keep empty frames like lidar_*_link, imu_link, gps
     # Resolves package://caster_description/... mesh paths.
     cfg.ros_package_paths = [{'name': 'caster_description', 'path': PKG}]
     # Wheels are driven by velocity: stiffness 0, damping = velocity gain.

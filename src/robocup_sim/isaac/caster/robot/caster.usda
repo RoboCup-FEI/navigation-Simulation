@@ -1,7 +1,7 @@
 #usda 1.0
 (
     doc = """Robot caster: vygenerovany robot (../generated) + lidar RoboSense Fairy
-(../assets/sensors) na lidar_link + Action Graphy (teleop, ROS 2).
+(../assets/sensors) na lidar_front_link a lidar_rear_link + Action Graphy (teleop, ROS 2).
 Upravuje sa v GUI. Vygenerovany subor sa sem len referencuje, takze
 import_robot.py ho moze prepisat bez straty tychto uprav."""
     defaultPrim = "caster"
@@ -55,9 +55,18 @@ def Xform "caster" (
                     )
                 }
 
-                # RoboSense Fairy (kryt + RTX lidar + IMU) na frame lidar_link z URDF.
+                # Dva RoboSense Fairy (kryt + RTX lidar + IMU), vpredu a vzadu, na frame z URDF.
                 # Asset generuje make_lidar_asset.py, poziciu dava URDF (import_robot.py).
-                over "lidar_link"
+                over "lidar_front_link"
+                {
+                    def Xform "robosense_fairy" (
+                        prepend references = @../assets/sensors/robosense_fairy.usda@
+                    )
+                    {
+                    }
+                }
+
+                over "lidar_rear_link"
                 {
                     def Xform "robosense_fairy" (
                         prepend references = @../assets/sensors/robosense_fairy.usda@
@@ -242,7 +251,9 @@ def Xform "caster" (
                 custom double inputs:maxDeceleration = 2.0
                 custom double inputs:maxLinearSpeed = 1.0
                 custom double inputs:maxWheelSpeed
-                custom double inputs:wheelDistance = 0.56
+                # 0.71, nie rozchod 0.56: siroke valce kolies pri otacani sucasne
+                # dru oboma okrajmi a robot sa otacal o ~25 % pomalsie (Filip)
+                custom double inputs:wheelDistance = 0.71
                 custom double inputs:wheelRadius = 0.1665
                 token node:type = "isaacsim.robot.wheeled_robots.DifferentialController"
                 int node:typeVersion = 1
@@ -276,11 +287,12 @@ def Xform "caster" (
 
         # ROS 2 (vytvorene ROS 2 OmniGraphs nastrojmi Isaac Sim, upravuju sa v GUI):
         #   ros_clock    /clock
-        #   ros_tf       TF base_link -> kolesa, castery, kolieska casterov, lidar_link
+        #   ros_tf       TF base_link -> kolesa, castery, kolieska casterov, lidar_front_link, lidar_rear_link
         #                (kazdy link zvlast: s artikulaciou ako cielom by islo aj base_link -> base_link;
         #                odom -> base_link publikuje LIO)
-        #   ros_lidar    /rslidar_points (PointCloud2, frame lidar_link)
-        #   ros_imu      /rslidar_imu (Imu, frame lidar_link), kazdy krok fyziky
+        #   ros_lidar_front  /rslidar_points_front (PointCloud2, frame lidar_front_link)
+        #   ros_lidar_rear   /rslidar_points_rear (PointCloud2, frame lidar_rear_link)
+        #   ros_imu      /rslidar_imu (Imu predneho lidaru, frame lidar_front_link), kazdy krok fyziky
         def OmniGraph "ros_clock"
         {
             token evaluationMode = "Automatic"
@@ -408,7 +420,8 @@ def Xform "caster" (
                     </caster/Geometry/base_footprint/base_link/left_caster/left_caster_wheel>,
                     </caster/Geometry/base_footprint/base_link/right_caster>,
                     </caster/Geometry/base_footprint/base_link/right_caster/right_caster_wheel>,
-                    </caster/Geometry/base_footprint/base_link/lidar_link>,
+                    </caster/Geometry/base_footprint/base_link/lidar_front_link>,
+                    </caster/Geometry/base_footprint/base_link/lidar_rear_link>,
                 ] (
                     customData = {
                         dictionary omni = {
@@ -479,7 +492,7 @@ def Xform "caster" (
             }
         }
 
-        def OmniGraph "ros_lidar"
+        def OmniGraph "ros_lidar_front"
         {
             token evaluationMode = "Automatic"
             token evaluator:type = "execution"
@@ -517,7 +530,7 @@ def Xform "caster" (
                         bool isExecution = 1
                     }
                 )
-                prepend uint inputs:execIn.connect = </caster/Graphs/ros_lidar/OnPlaybackTick.outputs:tick>
+                prepend uint inputs:execIn.connect = </caster/Graphs/ros_lidar_front/OnPlaybackTick.outputs:tick>
                 token node:type = "isaacsim.core.nodes.OgnIsaacRunOneSimulationFrame"
                 int node:typeVersion = 1
                 custom uint outputs:step (
@@ -529,7 +542,7 @@ def Xform "caster" (
 
             def OmniGraphNode "RenderProduct"
             {
-                custom rel inputs:cameraPrim = </caster/Geometry/base_footprint/base_link/lidar_link/robosense_fairy/lidar> (
+                custom rel inputs:cameraPrim = </caster/Geometry/base_footprint/base_link/lidar_front_link/robosense_fairy/lidar> (
                     customData = {
                         dictionary omni = {
                             dictionary graph = {
@@ -544,7 +557,7 @@ def Xform "caster" (
                         bool isExecution = 1
                     }
                 )
-                prepend uint inputs:execIn.connect = </caster/Graphs/ros_lidar/RunOnce.outputs:step>
+                prepend uint inputs:execIn.connect = </caster/Graphs/ros_lidar_front/RunOnce.outputs:step>
                 custom uint inputs:height
                 custom rel inputs:renderProductPrim (
                     customData = {
@@ -569,7 +582,7 @@ def Xform "caster" (
             def OmniGraphNode "PointCloudPublish"
             {
                 custom uint64 inputs:context
-                prepend uint64 inputs:context.connect = </caster/Graphs/ros_lidar/Context.outputs:context>
+                prepend uint64 inputs:context.connect = </caster/Graphs/ros_lidar_front/Context.outputs:context>
                 custom bool inputs:enabled
                 custom bool inputs:enableObjectIdMap
                 custom uint inputs:execIn (
@@ -577,8 +590,8 @@ def Xform "caster" (
                         bool isExecution = 1
                     }
                 )
-                prepend uint inputs:execIn.connect = </caster/Graphs/ros_lidar/RenderProduct.outputs:execOut>
-                custom string inputs:frameId = "lidar_link"
+                prepend uint inputs:execIn.connect = </caster/Graphs/ros_lidar_front/RenderProduct.outputs:execOut>
+                custom string inputs:frameId = "lidar_front_link"
                 custom uint inputs:frameSkipCount
                 custom bool inputs:fullScan
                 custom string inputs:nodeNamespace = ""
@@ -586,11 +599,132 @@ def Xform "caster" (
                 custom string inputs:qosProfile
                 custom uint64 inputs:queueSize
                 custom token inputs:renderProductPath
-                prepend token inputs:renderProductPath.connect = </caster/Graphs/ros_lidar/RenderProduct.outputs:renderProductPath>
+                prepend token inputs:renderProductPath.connect = </caster/Graphs/ros_lidar_front/RenderProduct.outputs:renderProductPath>
                 custom bool inputs:resetSimulationTimeOnStop
                 custom token[] inputs:selectedMetadata
                 custom bool inputs:showDebugView
-                custom string inputs:topicName = "/rslidar_points"
+                custom string inputs:topicName = "/rslidar_points_front"
+                custom token inputs:type = "point_cloud" (
+                    allowedTokens = ["laser_scan", "point_cloud"]
+                )
+                custom bool inputs:useSystemTime
+                token node:type = "isaacsim.ros2.bridge.ROS2RtxLidarHelper"
+                int node:typeVersion = 3
+            }
+        }
+
+        def OmniGraph "ros_lidar_rear"
+        {
+            token evaluationMode = "Automatic"
+            token evaluator:type = "execution"
+            token fabricCacheBacking = "StageWithoutHistory"
+            int2 fileFormatVersion = (1, 9)
+            token pipelineStage = "pipelineStageSimulation"
+
+            def OmniGraphNode "OnPlaybackTick"
+            {
+                token node:type = "omni.graph.action.OnPlaybackTick"
+                int node:typeVersion = 2
+                custom double outputs:deltaSeconds
+                custom double outputs:frame
+                custom uint outputs:tick (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                custom double outputs:time
+            }
+
+            def OmniGraphNode "Context"
+            {
+                custom uchar inputs:domain_id
+                custom bool inputs:useDomainIDEnvVar
+                token node:type = "isaacsim.ros2.bridge.ROS2Context"
+                int node:typeVersion = 2
+                custom uint64 outputs:context
+            }
+
+            def OmniGraphNode "RunOnce"
+            {
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </caster/Graphs/ros_lidar_rear/OnPlaybackTick.outputs:tick>
+                token node:type = "isaacsim.core.nodes.OgnIsaacRunOneSimulationFrame"
+                int node:typeVersion = 1
+                custom uint outputs:step (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+            }
+
+            def OmniGraphNode "RenderProduct"
+            {
+                custom rel inputs:cameraPrim = </caster/Geometry/base_footprint/base_link/lidar_rear_link/robosense_fairy/lidar> (
+                    customData = {
+                        dictionary omni = {
+                            dictionary graph = {
+                                string relType = "target"
+                            }
+                        }
+                    }
+                )
+                custom bool inputs:enabled
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </caster/Graphs/ros_lidar_rear/RunOnce.outputs:step>
+                custom uint inputs:height
+                custom rel inputs:renderProductPrim (
+                    customData = {
+                        dictionary omni = {
+                            dictionary graph = {
+                                string relType = "target"
+                            }
+                        }
+                    }
+                )
+                custom uint inputs:width
+                token node:type = "isaacsim.core.nodes.IsaacCreateRenderProduct"
+                int node:typeVersion = 3
+                custom uint outputs:execOut (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                custom token outputs:renderProductPath
+            }
+
+            def OmniGraphNode "PointCloudPublish"
+            {
+                custom uint64 inputs:context
+                prepend uint64 inputs:context.connect = </caster/Graphs/ros_lidar_rear/Context.outputs:context>
+                custom bool inputs:enabled
+                custom bool inputs:enableObjectIdMap
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </caster/Graphs/ros_lidar_rear/RenderProduct.outputs:execOut>
+                custom string inputs:frameId = "lidar_rear_link"
+                custom uint inputs:frameSkipCount
+                custom bool inputs:fullScan
+                custom string inputs:nodeNamespace = ""
+                custom string inputs:objectIdMapTopicName
+                custom string inputs:qosProfile
+                custom uint64 inputs:queueSize
+                custom token inputs:renderProductPath
+                prepend token inputs:renderProductPath.connect = </caster/Graphs/ros_lidar_rear/RenderProduct.outputs:renderProductPath>
+                custom bool inputs:resetSimulationTimeOnStop
+                custom token[] inputs:selectedMetadata
+                custom bool inputs:showDebugView
+                custom string inputs:topicName = "/rslidar_points_rear"
                 custom token inputs:type = "point_cloud" (
                     allowedTokens = ["laser_scan", "point_cloud"]
                 )
@@ -648,7 +782,7 @@ def Xform "caster" (
                     }
                 )
                 prepend uint inputs:execIn.connect = </caster/Graphs/ros_imu/OnPhysicsStep.outputs:step>
-                custom rel inputs:imuPrim = </caster/Geometry/base_footprint/base_link/lidar_link/robosense_fairy/imu> (
+                custom rel inputs:imuPrim = </caster/Geometry/base_footprint/base_link/lidar_front_link/robosense_fairy/imu> (
                     customData = {
                         dictionary omni = {
                             dictionary graph = {
@@ -684,7 +818,7 @@ def Xform "caster" (
                     }
                 )
                 prepend uint inputs:execIn.connect = </caster/Graphs/ros_imu/ReadImu.outputs:execOut>
-                custom string inputs:frameId = "lidar_link"
+                custom string inputs:frameId = "lidar_front_link"
                 custom vector3d inputs:linearAcceleration
                 prepend vector3d inputs:linearAcceleration.connect = </caster/Graphs/ros_imu/ReadImu.outputs:linAcc>
                 custom string inputs:nodeNamespace

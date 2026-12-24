@@ -1,6 +1,22 @@
 # Doplnok k nav2_params_teb.yaml pre castera (nav2.launch.py robot:=caster), nacita sa hned
-# po nom. Podorys z caster.xacro: telo x -0.61..0.24, y +-0.35 (kolesa +-0.355), base_link
-# je nad osou hnacich kolies, castery su vzadu; +-2-3 cm rezerva.
+# po nom.
+# Podorys je konvexny obal renderovanej geometrie castera (telo, kolesa a castery otocene
+# dookola okolo zvislej osi) z isaac/caster, zjednoduseny na 12 vrcholov a posunuty von tak,
+# aby bol cely robot vnutri (najviac 5 mm nad robotom): x -0.627..0.245, sirka 0.730 m.
+# Bez tvrdej rezervy: footprint_padding 0, tvrda je len kontrola priechodnosti TEB (obrys
+# podorysu nesmie prejst cez obsadenu bunku). Ta zaokruhluje vrcholy na bunky, takze je az
+# o 1 bunku prisnejsia; preto ma lokalna costmapa bunky 2.5 cm a je mensia (8 x 8 m), aby
+# nezatazila CPU; TEB vidi 3 m dopredu.
+# Prekazky su v TEB makka penalizacia vaha * (min_obstacle_dist - vzdialenost)^2: od 8 cm,
+# lebo dvere s pevnou zarubnou (0.915 m) nechaju casteru (0.73 m) 9 cm z kazdej strany. Drzi
+# ho v strede; pri 4 cm sa dostal tesne k zarubni a kontrola zamietla kazdu trajektoriu, pri
+# povodnych 0.05 + 0.1 m a vahe 80 dverami nepresiel. penalty_epsilon 0, pripocitava sa.
+# Posuvne dvere v arene nie su uplne otvorene (0.81 m), na tie to ladene nie je.
+# min_obstacle_dist nemoze byt 0: TEB podla neho vybera prekazky (cutoff = min_obstacle_dist
+# * cutoff_factor), pri 0 by nevidel ziadnu: force 0.12 m, cutoff 0.5 m.
+# Makke odpudzovanie ostava: inflation_layer v costmapach a TEB inflation_dist.
+# Dva lidary = dva zdroje. Luc bez odrazu nemaze (inf_is_valid false): kazdy lidar je
+# sklopeny na svoju stranu a na opacnej v pase scanu nic nevidi, mazal by prekazky druheho.
 # Zrychlenia podla limitov diferencialneho regulatora v Isaacu (Filipov teleop graf:
 # 1.0 m/s^2, 3.0 rad/s^2), rychlosti su v nom 1.0 m/s a 1.5 rad/s.
 controller_server:
@@ -8,16 +24,75 @@ controller_server:
     FollowPath:
       acc_lim_x: 1.0
       acc_lim_theta: 3.0
+      min_obstacle_dist: 0.08
+      penalty_epsilon: 0.0
+      weight_obstacle: 1000.0
+      obstacle_association_force_inclusion_factor: 1.5
+      obstacle_association_cutoff_factor: 6.25
       footprint_model:
         type: "polygon"
-        vertices: "[[0.27, 0.37], [0.27, -0.37], [-0.64, -0.37], [-0.64, 0.37]]"
+        vertices: "[[-0.627, -0.164], [-0.608, -0.218], [-0.462, -0.355], [0.011, -0.365], [0.192, -0.354], [0.245, -0.302], [0.245, 0.302], [0.192, 0.354], [0.011, 0.365], [-0.462, 0.355], [-0.608, 0.218], [-0.627, 0.164]]"
 
 local_costmap:
   local_costmap:
     ros__parameters:
-      footprint: "[[0.27, 0.37], [0.27, -0.37], [-0.64, -0.37], [-0.64, 0.37]]"
+      resolution: 0.025
+      width: 8
+      height: 8
+      footprint: "[[-0.627, -0.164], [-0.608, -0.218], [-0.462, -0.355], [0.011, -0.365], [0.192, -0.354], [0.245, -0.302], [0.245, 0.302], [0.192, 0.354], [0.011, 0.365], [-0.462, 0.355], [-0.608, 0.218], [-0.627, 0.164]]"
+      footprint_padding: 0.0
+      obstacle_layer:
+        observation_sources: scan_front scan_rear
+        scan_front:
+          topic: /scan_front
+          data_type: "LaserScan"
+          marking: true
+          clearing: true
+          inf_is_valid: false
+          obstacle_max_range: 15.0
+          raytrace_max_range: 18.0
+          min_obstacle_height: 0.0
+          max_obstacle_height: 2.0
+        scan_rear:
+          topic: /scan_rear
+          data_type: "LaserScan"
+          marking: true
+          clearing: true
+          inf_is_valid: false
+          obstacle_max_range: 15.0
+          raytrace_max_range: 18.0
+          min_obstacle_height: 0.0
+          max_obstacle_height: 2.0
 
 global_costmap:
   global_costmap:
     ros__parameters:
-      footprint: "[[0.27, 0.37], [0.27, -0.37], [-0.64, -0.37], [-0.64, 0.37]]"
+      footprint: "[[-0.627, -0.164], [-0.608, -0.218], [-0.462, -0.355], [0.011, -0.365], [0.192, -0.354], [0.245, -0.302], [0.245, 0.302], [0.192, 0.354], [0.011, 0.365], [-0.462, 0.355], [-0.608, 0.218], [-0.627, 0.164]]"
+      footprint_padding: 0.0
+      obstacle_layer:
+        observation_sources: scan_front scan_rear
+        scan_front:
+          topic: /scan_front
+          data_type: "LaserScan"
+          marking: true
+          clearing: true
+          inf_is_valid: false
+          obstacle_max_range: 15.0
+          raytrace_max_range: 18.0
+          min_obstacle_height: 0.0
+          max_obstacle_height: 2.0
+        scan_rear:
+          topic: /scan_rear
+          data_type: "LaserScan"
+          marking: true
+          clearing: true
+          inf_is_valid: false
+          obstacle_max_range: 15.0
+          raytrace_max_range: 18.0
+          min_obstacle_height: 0.0
+          max_obstacle_height: 2.0
+      # len makke: cesta ide stredom dveri a zatoci az dalej za nimi. NavFn planuje pre bod
+      # a zadok castera (0.63 m za osou) by inak pri zataceni ostal v zarubni
+      inflation_layer:
+        inflation_radius: 1.0
+        cost_scaling_factor: 2.5

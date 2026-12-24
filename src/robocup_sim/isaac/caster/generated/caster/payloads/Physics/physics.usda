@@ -38,7 +38,7 @@ over "caster"
                     float physics:mass = 3
                     quatf physics:principalAxes = (1, 0, 0, 0)
 
-                    over "sphere" (
+                    over "cylinder_1" (
                         prepend apiSchemas = ["NewtonCollisionAPI"]
                     )
                     {
@@ -55,7 +55,7 @@ over "caster"
                     float physics:mass = 3
                     quatf physics:principalAxes = (1, 0, 0, 0)
 
-                    over "sphere" (
+                    over "cylinder_1" (
                         prepend apiSchemas = ["NewtonCollisionAPI"]
                     )
                     {

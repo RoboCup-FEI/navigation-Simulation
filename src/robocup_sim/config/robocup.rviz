@@ -39,6 +39,34 @@ Visualization Manager:
       Color Transformer: FlatColor
       Color: 255; 50; 50
       Decay Time: 0
+    - Class: rviz_default_plugins/LaserScan
+      Name: LaserScan front (caster)
+      Enabled: true
+      Topic:
+        Value: /scan_front
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+      Size (m): 0.04
+      Style: Flat Squares
+      Color Transformer: FlatColor
+      Color: 255; 50; 50
+      Decay Time: 0
+    - Class: rviz_default_plugins/LaserScan
+      Name: LaserScan rear (caster)
+      Enabled: true
+      Topic:
+        Value: /scan_rear
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+      Size (m): 0.04
+      Style: Flat Squares
+      Color Transformer: FlatColor
+      Color: 255; 50; 50
+      Decay Time: 0
     - Class: rviz_default_plugins/PointCloud2
       Name: Hesai XT16
       Enabled: true
@@ -55,10 +83,25 @@ Visualization Manager:
       Axis: Z
       Decay Time: 0
     - Class: rviz_default_plugins/PointCloud2
-      Name: Fairy (caster)
+      Name: Fairy front (caster)
       Enabled: true
       Topic:
-        Value: /rslidar_points
+        Value: /rslidar_points_front
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+      Size (m): 0.02
+      Style: Points
+      Size (Pixels): 2
+      Color Transformer: AxisColor
+      Axis: Z
+      Decay Time: 0
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Fairy rear (caster)
+      Enabled: true
+      Topic:
+        Value: /rslidar_points_rear
         Depth: 5
         Durability Policy: Volatile
         History Policy: Keep Last
@@ -200,12 +243,16 @@ Visualization Manager:
         Value: /goal_pose
   Views:
     Current:
-      Class: rviz_default_plugins/TopDownOrtho
+      Class: rviz_default_plugins/Orbit
       Name: Current View
-      Scale: 40
-      X: 0
-      Y: 0
       Target Frame: base_link
+      Distance: 10
+      Focal Point:
+        X: 0
+        Y: 0
+        Z: 0
+      Pitch: 0.9
+      Yaw: 3.14
 Window Geometry:
   Width: 1400
   Height: 900

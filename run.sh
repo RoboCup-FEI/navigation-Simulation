@@ -104,8 +104,11 @@ if [ "$LIO" = true ]; then
     LIO_SETUP="source '$LIO_WS/install/local_setup.bash' &&"
 fi
 
+# Znacka v prostredi vsetkeho, co tento beh spusti; cleanup podla nej najde aj procesy,
+# ktore sa odpojili od terminalu (Isaac cez setsid, ros2 daemon). Ine behy sa ho netykaju.
+RUN_ID="$$-$(date +%s%N)"
 clean_env() {
-    env -i HOME="$HOME" USER="${USER:-}" PATH=/usr/bin:/bin TERM="${TERM:-xterm}" \
+    env -i ROBOCUP_RUN="$RUN_ID" HOME="$HOME" USER="${USER:-}" PATH=/usr/bin:/bin TERM="${TERM:-xterm}" \
         DISPLAY="${DISPLAY:-}" XAUTHORITY="${XAUTHORITY:-}" \
         XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" "$@"
 }
@@ -127,13 +130,44 @@ fi
 
 ISAAC_PID=""
 LAUNCH_PID=""
-cleanup() {
-    trap - EXIT INT TERM
-    [ -n "$LAUNCH_PID" ] && kill -INT "$LAUNCH_PID" 2>/dev/null || true
-    [ -n "$ISAAC_PID" ] && kill -TERM -- "-$ISAAC_PID" 2>/dev/null || true
-    wait 2>/dev/null || true
+run_pids() {
+    grep -lzxsF "ROBOCUP_RUN=$RUN_ID" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3 || true
 }
-trap cleanup EXIT INT TERM
+# signal_run SIGNAL [VZOR]: signal procesom tohto behu (len tym s VZOR v prikaze)
+signal_run() {
+    local pid
+    for pid in $(run_pids); do
+        if [ -z "${2:-}" ] || tr '\0' ' ' 2>/dev/null <"/proc/$pid/cmdline" | grep -q -- "$2"; then
+            kill "-$1" "$pid" 2>/dev/null || true
+        fi
+    done
+}
+# wait_run SEKUNDY: caka, kym vsetko z tohto behu skonci
+wait_run() {
+    local t
+    for ((t = 0; t < $1 * 5; t++)); do
+        [ -z "$(run_pids)" ] && return 0
+        sleep 0.2
+    done
+    return 1
+}
+cleanup() {
+    trap - EXIT
+    trap '' INT TERM HUP  # dalsie Ctrl+C neprerusi upratovanie
+    echo "[run.sh] stopping Isaac Sim and ROS 2"
+    signal_run INT "ros2 launch"
+    signal_run TERM robocup_isaac.py
+    if ! wait_run 10; then
+        signal_run TERM
+        wait_run 3 || signal_run KILL
+    fi
+    wait 2>/dev/null || true
+    echo "[run.sh] stopped"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP  # zatvorenie terminalu
 
 echo "[run.sh] starting Isaac Sim"
 clean_env ROBOCUP_ROS_DISTRO="$ROS_DISTRO" setsid "$ISAACSIM_PATH/python.sh" "$WS/src/robocup_sim/isaac/robocup_isaac.py" \

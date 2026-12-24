@@ -76,7 +76,13 @@ over "caster" (
                     }
                 }
 
-                over "lidar_link" (
+                over "lidar_front_link" (
+                    prepend apiSchemas = ["IsaacSiteAPI"]
+                )
+                {
+                }
+
+                over "lidar_rear_link" (
                     prepend apiSchemas = ["IsaacSiteAPI"]
                 )
                 {

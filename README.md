@@ -88,13 +88,16 @@ popisuje [docs/navigate_to_pose.md](docs/navigate_to_pose.md).
 
 - **Caster** (`src/caster_description`, `src/robocup_sim/isaac/caster`): podvozok
   od Filipa (vetva `caster-develop`). Hýbe sa fyzikou: `/cmd_vel` → diferenciálny
-  regulátor Isaacu → rýchlosť hnacích kolies, castery sú voľné. Lidar RoboSense
-  Fairy (`/rslidar_points`, IMU `/rslidar_imu`) z Filipových Action Graphov,
-  poloha lidaru je z kalibrácie reálneho robota. `self_filter.py` vyhodí z mračna
-  odrazy od vlastného tela (lidar sedí tesne nad hornou doskou) a `/scan` je rez
-  od 5 cm nad zemou. `/odom` a TF `odom → base_footprint` sú presná póza z fyziky.
-  Nav2 berie `nav2_params_teb.yaml` a k nemu `nav2_params_caster.yaml` (pôdorys,
-  zrýchlenia). RViz ukazuje mračno Fairy aj krabičku lidaru.
+  regulátor Isaacu → rýchlosť hnacích kolies, castery sú voľné. Dva lidary
+  RoboSense Fairy, vpredu a vzadu, sklopené nadol (`/rslidar_points_front`,
+  `/rslidar_points_rear`, IMU predného `/rslidar_imu`); ich poloha je zatiaľ
+  približná. `self_filter.py` vyhodí z mračien odrazy od vlastného tela,
+  opraví ich časovanie pri otáčaní (deskew ako pri Hesai) a `/scan_front`, `/scan_rear` sú rezy od 5 cm nad zemou. `/odom` a TF `odom → base_footprint` sú presná póza z fyziky.
+  Nav2 berie `nav2_params_teb.yaml` a k nemu `nav2_params_caster.yaml`: presný
+  pôdorys z geometrie robota (šírka 0.73 m), bez tvrdej rezervy pri prekážkach
+  (len mäkká penalizácia v TEB od 8 cm), zrýchlenia. Dverami s pevnou zárubňou
+  (0.915 m) prejde; posuvné dvere nie sú úplne otvorené (0.81 m) a neprejde nimi.
+  Regulátor má rozchod 0.71 m namiesto 0.56 m, lebo široké kolesá sa pri otáčaní šmýkajú.
 - **Isaac** pre MRVK (`src/robocup_sim/isaac`): aréna alebo prázdna podlaha, robot
   model v2 (Hesai XT16, kamera Basler, IMU z Livoxu) na kinematickom podvozku
   riadenom cez `/cmd_vel`. `/odom` je presná svetová póza, rámec `odom` je
@@ -139,8 +142,9 @@ popisuje [docs/navigate_to_pose.md](docs/navigate_to_pose.md).
 - Kinematický podvozok sa zapína pred prvým krokom fyziky a odometria je
   svetová póza, takže scéna sa už nenakláňa ani neotáča.
 - Predvolený spawn presunutý na (1, 0); v (0, 0) robot zasahoval do rámu dverí.
-- Posuvné dvere majú presnú kolíziu; pôvodný kváder bol o 10 cm hrubší, než
-  vidí lidar, a robot sa o ne zasekával.
+- Kolízie arény sú neviditeľné kópie jej sietí prepočítané na metre (oprava od
+  Filipa); so sieťami v centimetroch kolidoval PhysX vedľa viditeľných stien.
+  Pohnúť sa dá zatiaľ len vizuálom, kolízia ostane na mieste.
 - `/joint_states` z Isaacu s pečiatkou odometrie, kolesá v RVize už
   nezaostávajú za telom.
 - Prázdny svet a animovaný chodec.
@@ -170,11 +174,8 @@ popisuje [docs/navigate_to_pose.md](docs/navigate_to_pose.md).
 
 - Bez `--lio` beží navigácia v `odom` a globálna lokalizácia nie je.
 - Caster zatiaľ nemá `--lio`, chodca, nasledovanie ani sprevádzanie. Nav2
-  s ním je vyskúšaný len v prázdnom svete, nie v aréne.
-- Lidar castera v strede hornej dosky má zorné pole len ±16° a doska mu tieni
-  lúče nadol: zem vidí až od 3.6–5.8 m a prekážku 1 m od tela až od výšky
-  ~26–30 cm. Nízke prekážky pri robote nevidí. Montáž (stĺpik, dva lidary
-  kvôli ramenu) sa ešte rieši.
+  s ním je v aréne vyskúšaný len cez dvere medzi recepciou a chodbou.
+- Poloha dvoch lidarov castera je približná, konečná montáž sa ešte rieši.
 - Kolízia chodca je len trigger, robot cez neho prejde.
 - Nasledovanie a sprevádzanie sú beta verzie: otestované len na niekoľkých
   jazdách v aréne a bez action servera, takže ich iný program (napr. AI) zatiaľ

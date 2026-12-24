@@ -3,8 +3,8 @@
 # publikuje /clock. Rucne:
 #   ros2 launch robocup_sim robocup.launch.py [nav:=true planner:=teb|dwb|tr] [predictor:=true]
 #                                             [follow:=true | escort:=true escort_goal:=x,y,yaw]
-# robot:=caster (predvolene) | mrvk. Caster: popis z caster_description, /scan z lidaru Fairy
-# (/rslidar_points), Nav2 len s TEB, zatial bez lio, prediktora, follow a escortu.
+# robot:=caster (predvolene) | mrvk. Caster: popis z caster_description, /scan_front a
+# /scan_rear z dvoch lidarov Fairy (/rslidar_points_front, _rear), Nav2 len s TEB, zatial bez lio, prediktora, follow a escortu.
 # lio:=true (MRVK): odom -> base_link pocita Super-LIO (Hesai + IMU, workspace ~/lio_ws), map -> odom
 # slam_toolbox a Nav2 ma ciele v map. Isaac musi bezat s --lio, inak TF publikuju dvaja.
 import math
@@ -93,28 +93,37 @@ def generate_launch_description():
         remappings=[('cloud_in', '/hesai/points'), ('scan', '/scan')],
         condition=mrvk_model('!='),
     )
-    # Fairy sedi tesne nad hornou doskou castera a luce smerom dole ju trafia: self_filter
-    # vyhodi body v kvadri robota (footprint + 2 cm), inak by boli prekazkami pri tele
-    caster_self_filter = Node(
-        package='robocup_sim', executable='self_filter.py', name='caster_self_filter',
-        output='screen', parameters=[use_sim_time, {'base_frame': 'base_link',
-                                                    'box': [-0.66, 0.29, -0.39, 0.39]}],
-        remappings=[('points_in', '/rslidar_points'), ('points_out', '/rslidar_points/filtered')],
-        condition=LaunchConfigurationEquals('robot', 'caster'),
-    )
-    # Fairy je ~0.41 m nad zemou, base_link 0.19 m: body od 5 cm nad zemou po 0.49 m
-    caster_to_scan = Node(
-        package='pointcloud_to_laserscan', executable='pointcloud_to_laserscan_node',
-        name='caster_to_scan', output='screen',
-        parameters=[{'use_sim_time': True, 'target_frame': 'base_link',
-                     'min_height': -0.14, 'max_height': 0.30,
-                     'angle_min': -math.pi, 'angle_max': math.pi,
-                     'angle_increment': math.radians(0.25), 'scan_time': 0.1,
-                     'range_min': 0.1, 'range_max': 150.0, 'use_inf': True,
-                     'transform_tolerance': 0.1}],
-        remappings=[('cloud_in', '/rslidar_points/filtered'), ('scan', '/scan')],
-        condition=LaunchConfigurationEquals('robot', 'caster'),
-    )
+    # Caster ma dva Fairy (vpredu a vzadu), kazdy vidi aj vlastne telo: self_filter vyhodi
+    # body v kvadri robota (footprint + 2 cm), inak by boli prekazkami pri tele. Scan ma
+    # kazdy lidar vlastny, costmapa ich spaja (nav2_params_caster.yaml).
+    # base_link je 0.19 m nad zemou: body od 5 cm nad zemou po 0.49 m
+    caster_scans = []
+    for side in ('front', 'rear'):
+        caster_scans += [
+            Node(
+                package='robocup_sim', executable='self_filter.py',
+                name=f'caster_self_filter_{side}', output='screen',
+                parameters=[use_sim_time, {'base_frame': 'base_link',
+                                           'box': [-0.66, 0.29, -0.39, 0.39],
+                                           'band': [-0.14, 0.30]}],
+                remappings=[('points_in', f'/rslidar_points_{side}'),
+                            ('points_out', f'/rslidar_points_{side}/filtered')],
+                condition=LaunchConfigurationEquals('robot', 'caster'),
+            ),
+            Node(
+                package='pointcloud_to_laserscan', executable='pointcloud_to_laserscan_node',
+                name=f'caster_to_scan_{side}', output='screen',
+                parameters=[{'use_sim_time': True, 'target_frame': 'base_link',
+                             'min_height': -0.14, 'max_height': 0.30,
+                             'angle_min': -math.pi, 'angle_max': math.pi,
+                             'angle_increment': math.radians(0.25), 'scan_time': 0.1,
+                             'range_min': 0.1, 'range_max': 150.0, 'use_inf': True,
+                             'transform_tolerance': 0.1}],
+                remappings=[('cloud_in', f'/rslidar_points_{side}/filtered'),
+                            ('scan', f'/scan_{side}')],
+                condition=LaunchConfigurationEquals('robot', 'caster'),
+            ),
+        ]
     lio = IfCondition(LaunchConfiguration('lio'))
     hesai_lio_points = Node(
         package='robocup_sim', executable='hesai_lio_points.py', name='hesai_lio_points',
@@ -250,8 +259,7 @@ def generate_launch_description():
                               description='Segmentacia zeme z Hesai + dynamic_obstacle_predictor'),
         OpaqueFunction(function=check_robot),
         robot_state_publisher,
-        caster_self_filter,
-        caster_to_scan,
+        *caster_scans,
         scan_relay,
         hesai_lio_points,
         super_lio,

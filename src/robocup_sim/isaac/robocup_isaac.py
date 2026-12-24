@@ -3,7 +3,8 @@
 # --robot caster (predvolene): robot z caster/robot/caster.usda (prevzaty z Filipovej vetvy
 # caster-develop, popis v src/caster_description). Hybe sa fyzikou: /cmd_vel -> diferencialny
 # regulator -> rychlost hnacich kolies, castery su volne. Z jeho Action Graphov ostava lidar
-# RoboSense Fairy (/rslidar_points, frame lidar_link) a IMU (/rslidar_imu, kazdy krok fyziky);
+# dvoch RoboSense Fairy (/rslidar_points_front a _rear, frame lidar_front_link a lidar_rear_link)
+# a IMU predneho (/rslidar_imu, kazdy krok fyziky);
 # klavesnicu, /clock a TF kolies nahradzaju grafy tu (TF kolies robi robot_state_publisher
 # z /joint_states). /odom a TF odom -> base_footprint je presna poza z fyziky.
 #
@@ -47,6 +48,8 @@ import shutil
 import subprocess
 import traceback
 import xml.etree.ElementTree as ET
+
+import numpy as np
 
 from isaacsim import SimulationApp
 
@@ -126,7 +129,7 @@ from isaacsim.core.simulation_manager import SimulationEvent, SimulationManager
 from isaacsim.ros2.nodes import (Ros2ClockGraphConfig, Ros2RtxLidarGraphConfig,
                                  create_ros2_clock_graph, create_ros2_rtx_lidar_graph)
 from isaacsim.sensors.experimental.rtx import Lidar
-from pxr import Gf, PhysxSchema, Usd, UsdGeom, UsdLux, UsdPhysics, UsdShade
+from pxr import Gf, PhysxSchema, Usd, UsdGeom, UsdLux, UsdPhysics, UsdShade, Vt
 
 # ROS_DISTRO sa Isaacu nedava, bridge by potom hladal systemove ROS kniznice
 ROS_DISTRO = os.environ.get('ROBOCUP_ROS_DISTRO', 'jazzy')
@@ -155,8 +158,9 @@ CASTER_CHASSIS = CASTER + '/Geometry/base_footprint/base_link'  # koren artikula
 CASTER_BASE_HEIGHT = 0.1915
 # Filipove grafy nahradene tymi tu: klavesnica by bola druhy regulator tych istych kolies
 CASTER_OFF_GRAPHS = ('teleop', 'ros_clock', 'ros_tf')
-# hodnoty z Filipovho teleop grafu (polomer a rozchod kolies podla caster.xacro)
-CASTER_DRIVE = {'wheelRadius': 0.1665, 'wheelDistance': 0.56, 'maxLinearSpeed': 1.0,
+# hodnoty z Filipovho teleop grafu; rozchod 0.71, nie 0.56 z caster.xacro: siroke valce
+# kolies pri otacani dru oboma okrajmi a robot sa otacal o ~25 % pomalsie (Filip)
+CASTER_DRIVE = {'wheelRadius': 0.1665, 'wheelDistance': 0.71, 'maxLinearSpeed': 1.0,
                 'maxAngularSpeed': 1.5, 'maxAcceleration': 1.0, 'maxDeceleration': 2.0,
                 'maxAngularAcceleration': 3.0}
 CASTER_WHEELS = ['base_link_left_wheel', 'base_link_right_wheel']
@@ -199,31 +203,29 @@ def load_usd_world(stage, usd_file):
         .ComputeWorldBound(env.GetPrim()).ComputeAlignedRange()
     center = (box.GetMin() + box.GetMax()) / 2
     xf.SetTranslate((-center[0], -center[1], -box.GetMin()[2]))
-    meshes, baked = 0, []
+    # Kolizie: siete areny su ulozene v mierke 0.01 (cm) az 0.0001 a PhysX s nimi kolizuje
+    # o desiatky cm vedla (robot sa zasekaval pred dverami, Filip, caster-develop "temporary
+    # fix for arena"); pri extremne nerovnomernej mierke (posuvne dvere: ~1 km stlacene
+    # 2000:1) nepostavi ziadny tvar. Preto samotna arena nekoliduje a kazda jej siet ma
+    # neviditelnu kopiu s tymi istymi trojuholnikmi uz vo svetovych suradniciach v metroch.
+    # Docasne riesenie: pri presuvani objektov (manipulator) by sa pohol len vizual.
+    meshes = 0
     xform_cache = UsdGeom.XformCache()
-    for prim in Usd.PrimRange(env.GetPrim()):
-        if not prim.IsA(UsdGeom.Mesh):
+    # zoznam vopred: kopie pribudaju hned za arenou a PrimRange by presiel aj na ne (nekonecne)
+    for prim in [p for p in Usd.PrimRange(env.GetPrim()) if p.IsA(UsdGeom.Mesh)]:
+        src = UsdGeom.Mesh(prim)
+        points = src.GetPointsAttr().Get()
+        if not points:
             continue
-        world = xform_cache.GetLocalToWorldTransform(prim)
-        axes = [world.GetRow3(i).GetLength() for i in range(3)]
-        if max(axes) > 10 * min(axes):
-            # Pri extremne nerovnomernej mierke (posuvne dvere: ~1 km stlacene 2000:1) PhysX
-            # nepostavi ziadny meshovy tvar. Neviditelna kopia meshu s bodmi uz vo svetovych
-            # suradniciach kolizuje presne; kvader cez bbox bol v urovni robota o 10 cm
-            # hrubsi (klucky), ktore lidar nevidi a robot sa o ne zasekaval.
-            src = UsdGeom.Mesh(prim)
-            points = [world.Transform(Gf.Vec3d(p)) for p in src.GetPointsAttr().Get()]
-            mesh = UsdGeom.Mesh.Define(stage, f'/World/environment_colliders/{prim.GetName()}')
-            mesh.CreatePointsAttr(points)
-            mesh.CreateFaceVertexCountsAttr(src.GetFaceVertexCountsAttr().Get())
-            mesh.CreateFaceVertexIndicesAttr(src.GetFaceVertexIndicesAttr().Get())
-            mesh.CreatePurposeAttr(UsdGeom.Tokens.guide)
-            UsdPhysics.CollisionAPI.Apply(mesh.GetPrim())
-            UsdPhysics.MeshCollisionAPI.Apply(mesh.GetPrim()).CreateApproximationAttr('none')
-            baked.append(prim.GetName())
-            continue
-        UsdPhysics.CollisionAPI.Apply(prim)
-        UsdPhysics.MeshCollisionAPI.Apply(prim).CreateApproximationAttr('none')
+        world = np.array(xform_cache.GetLocalToWorldTransform(prim))
+        pts = np.asarray(points, dtype=np.float64) @ world[:3, :3] + world[3, :3]
+        mesh = UsdGeom.Mesh.Define(stage, f'/World/environment_colliders/m{meshes}_{prim.GetName()}')
+        mesh.CreatePointsAttr(Vt.Vec3fArray.FromNumpy(pts.astype(np.float32)))
+        mesh.CreateFaceVertexCountsAttr(src.GetFaceVertexCountsAttr().Get())
+        mesh.CreateFaceVertexIndicesAttr(src.GetFaceVertexIndicesAttr().Get())
+        mesh.CreatePurposeAttr(UsdGeom.Tokens.guide)
+        UsdPhysics.CollisionAPI.Apply(mesh.GetPrim())
+        UsdPhysics.MeshCollisionAPI.Apply(mesh.GetPrim()).CreateApproximationAttr('none')
         meshes += 1
     for prim in Usd.PrimRange(env.GetPrim()):
         if prim.GetName().lower() == 'ceiling':
@@ -232,7 +234,7 @@ def load_usd_world(stage, usd_file):
     ViewportManager.set_camera_view('/OmniverseKit_Persp', eye=[0.0, -0.9 * size[1], 0.9 * size[1]],
                                     target=[0.0, 0.0, 0.0])
     print(f'[robocup_isaac] {usd_file}: {size[0]:.1f} x {size[1]:.1f} x {size[2]:.1f} m, '
-          f'{meshes} mesh colliders, baked world-space colliders for {baked}')
+          f'{meshes} mesh colliders in world space (metres)')
 
 
 def import_robot():
