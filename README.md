@@ -101,7 +101,7 @@ popisuje [docs/navigate_to_pose.md](docs/navigate_to_pose.md).
   pôdorys z geometrie robota (šírka 0.73 m), bez tvrdej rezervy pri prekážkach
   (len mäkká penalizácia v TEB od 8 cm), zrýchlenia. Dverami s pevnou zárubňou
   (0.915 m) prejde; posuvné dvere na ceste do bodu B sa pri
-  načítaní arény odsunú z 0.81 na 1.61 m (`DOOR_SHIFT` v `robocup_isaac.py`).
+  načítaní arény odsunú z 0.81 na 1.61 m, dvere do OR z 0.60 na 1.20 m (`DOOR_SHIFT` v `robocup_isaac.py`).
   Regulátor má rozchod 0.71 m namiesto 0.56 m, lebo široké kolesá sa pri otáčaní šmýkajú.
 - **Isaac** pre MRVK (`src/robocup_sim/isaac`): aréna alebo prázdna podlaha, robot
   model v2 (Hesai XT16, kamera Basler, IMU z Livoxu) na kinematickom podvozku

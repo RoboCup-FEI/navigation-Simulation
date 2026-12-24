@@ -153,8 +153,10 @@ WHEEL_CLEARANCE = 0.005
 
 # Posuvne dvere areny su v USD len pootvorene. Pri nacitani sa kridlo posunie po kolajnici
 # (svetove suradnice v metroch), subor areny sa nemeni. SlidingDoor_02 (cesta do bodu B):
-# priechod 0.81 -> 1.61 m; nad 0.9 m by klucka narazila do zarubne.
-DOOR_SHIFT = {'CT/SlidingDoor_02': (0.0, 0.8, 0.0)}
+# priechod 0.81 -> 1.61 m; nad 0.9 m by klucka narazila do zarubne. SlidingDoor_01 (OR):
+# 0.60 -> 1.20 m, najviac 0.65 m.
+DOOR_SHIFT = {'CT/SlidingDoor_02': (0.0, 0.8, 0.0),
+              'OR/SlidingDoor_01': (0.0, -0.6, 0.0)}
 
 CASTER_USD = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'caster', 'robot', 'caster.usda')
 CASTER = '/caster'
