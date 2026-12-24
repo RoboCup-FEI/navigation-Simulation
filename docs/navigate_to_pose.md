@@ -157,9 +157,8 @@ dostane svoju skutočnú polohu).
 | horná miestnosť | 3.3 | 3.4 | 1.5 |
 | za prvými dverami | 1.6 | -1.4 | -1.0 |
 
-Caster v teste prešiel všetky body okrem B. **Do B sa caster nedostane**: vedú tam
-posuvné dvere pri (-0,3; 1,87), ktoré nie sú úplne otvorené (0,81 m), a cieľ skončí
-`ABORTED`. Hodí sa to ako test nedosiahnuteľného cieľa. MRVK do B prejde.
+Caster v testoch prešiel všetky body. Do B vedú posuvné dvere pri (-0,3; 1,87),
+ktoré simulácia pri štarte otvorí na 1,61 m.
 
 ## Ako sa navigácia správa
 

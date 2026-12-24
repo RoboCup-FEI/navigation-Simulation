@@ -100,7 +100,8 @@ popisuje [docs/navigate_to_pose.md](docs/navigate_to_pose.md).
   Nav2 berie `nav2_params_teb.yaml` a k nemu `nav2_params_caster.yaml`: presný
   pôdorys z geometrie robota (šírka 0.73 m), bez tvrdej rezervy pri prekážkach
   (len mäkká penalizácia v TEB od 8 cm), zrýchlenia. Dverami s pevnou zárubňou
-  (0.915 m) prejde; posuvné dvere nie sú úplne otvorené (0.81 m) a neprejde nimi.
+  (0.915 m) prejde; posuvné dvere na ceste do bodu B sa pri
+  načítaní arény odsunú z 0.81 na 1.61 m (`DOOR_SHIFT` v `robocup_isaac.py`).
   Regulátor má rozchod 0.71 m namiesto 0.56 m, lebo široké kolesá sa pri otáčaní šmýkajú.
 - **Isaac** pre MRVK (`src/robocup_sim/isaac`): aréna alebo prázdna podlaha, robot
   model v2 (Hesai XT16, kamera Basler, IMU z Livoxu) na kinematickom podvozku
@@ -180,7 +181,7 @@ popisuje [docs/navigate_to_pose.md](docs/navigate_to_pose.md).
 - Bez `--lio` beží navigácia v `odom` a globálna lokalizácia nie je.
 - Caster zatiaľ nemá chodca, nasledovanie ani sprevádzanie. Nav2
   s ním je v aréne vyskúšaný cez dvere medzi recepciou a chodbou a hornými
-  dverami; do bodu B cez posuvné dvere neprejde.
+  dverami a cez posuvné dvere do bodu B.
 - Poloha dvoch lidarov castera je približná, konečná montáž sa ešte rieši.
 - Kolízia chodca je len trigger, robot cez neho prejde.
 - Nasledovanie a sprevádzanie sú beta verzie: otestované len na niekoľkých

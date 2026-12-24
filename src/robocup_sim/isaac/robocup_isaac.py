@@ -151,6 +151,11 @@ CMD_VEL_NODE = '/Graph/ROS_Base/CmdVel'
 # sa kolesa zaborili, fyzika robota odtlacala a trenie brzdilo otacanie
 WHEEL_CLEARANCE = 0.005
 
+# Posuvne dvere areny su v USD len pootvorene. Pri nacitani sa kridlo posunie po kolajnici
+# (svetove suradnice v metroch), subor areny sa nemeni. SlidingDoor_02 (cesta do bodu B):
+# priechod 0.81 -> 1.61 m; nad 0.9 m by klucka narazila do zarubne.
+DOOR_SHIFT = {'CT/SlidingDoor_02': (0.0, 0.8, 0.0)}
+
 CASTER_USD = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'caster', 'robot', 'caster.usda')
 CASTER = '/caster'
 CASTER_CHASSIS = CASTER + '/Geometry/base_footprint/base_link'  # koren artikulacie
@@ -191,6 +196,19 @@ def build_world(stage, usd_file):
     load_usd_world(stage, usd_file)
 
 
+def open_sliding_doors(stage, asset):
+    for name, shift in DOOR_SHIFT.items():
+        prim = stage.GetPrimAtPath(f'{asset}/{name}')
+        if not prim:  # iny svet cez --world
+            continue
+        parent = UsdGeom.XformCache().GetLocalToWorldTransform(prim.GetParent())
+        xf = UsdGeom.Xformable(prim)
+        ops = xf.GetOrderedXformOps()
+        op = xf.AddTranslateOp(UsdGeom.XformOp.PrecisionDouble, 'open')
+        op.Set(parent.GetInverse().TransformDir(Gf.Vec3d(*shift)))
+        xf.SetXformOpOrder([op, *ops], xf.GetResetXformStack())
+
+
 def load_usd_world(stage, usd_file):
     src = Usd.Stage.Open(usd_file)
     scale = UsdGeom.GetStageMetersPerUnit(src)
@@ -205,6 +223,7 @@ def load_usd_world(stage, usd_file):
         .ComputeWorldBound(env.GetPrim()).ComputeAlignedRange()
     center = (box.GetMin() + box.GetMax()) / 2
     xf.SetTranslate((-center[0], -center[1], -box.GetMin()[2]))
+    open_sliding_doors(stage, '/World/environment/asset')
     # Kolizie: siete areny su ulozene v mierke 0.01 (cm) az 0.0001 a PhysX s nimi kolizuje
     # o desiatky cm vedla (robot sa zasekaval pred dverami, Filip, caster-develop "temporary
     # fix for arena"); pri extremne nerovnomernej mierke (posuvne dvere: ~1 km stlacene
