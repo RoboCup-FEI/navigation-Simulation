@@ -4,7 +4,7 @@
 
 # robocup_ws
 
-> Táto vetva je priamym pokračovaním Filipovej vetvy `ros2-jazzy-isaac-sim`.
+> Simulácia nadväzuje na Filipovu vetvu `ros2-jazzy-isaac-sim`.
 
 Simulácia robotov caster (predvolený) a MRVK „shoddy“ (`--mrvk`) v Isaac Sim,
 v aréne RoboCup@Home HCC alebo v prázdnom svete. Oba majú Nav2 a lokalizáciu zo
@@ -14,7 +14,7 @@ ROS 2 Jazzy · Isaac Sim 6.2 · Ubuntu 24.04
 ## Inštalácia
 
 ```bash
-git clone <toto repo> ~/robocup_ws && cd ~/robocup_ws
+git clone https://github.com/RoboCup-FEI/navigation-Simulation.git ~/robocup_ws && cd ~/robocup_ws
 sudo apt install python3-rosdep ros-jazzy-libg2o ros-jazzy-pointcloud-to-laserscan
 rosdep update && rosdep install --from-paths src --ignore-src -y --rosdistro jazzy
 ```
@@ -135,7 +135,7 @@ popisuje [docs/navigate_to_pose.md](docs/navigate_to_pose.md).
   človek bližšie než 1.8 m. Simulovaný chodec ide za robotom
   (`--person-follows-robot`, `--person-pace MIN,MAX` mení jeho tempo).
 
-## Zmeny v tejto vetve
+## Zmeny oproti pôvodnej verzii
 
 **Filip**
 - Port z Humble na Jazzy (TEB, costmap_converter, konfigurácie Nav2
@@ -173,7 +173,7 @@ popisuje [docs/navigate_to_pose.md](docs/navigate_to_pose.md).
   ako steny.
 - Caster od Filipa ako predvolený robot (`--mrvk` pre MRVK): popis
   v `caster_description`, Isaac assety z jeho vetvy, pohyb fyzikou, Nav2 s TEB,
-  filter vlastného tela v mračne. V prázdnom svete funguje ovládanie cez rqt,
+  dva lidary Fairy, filter vlastného tela v mračne. V prázdnom svete funguje ovládanie cez rqt,
   2D Goal Pose aj `navigate_to_pose`.
 
 ## Známe obmedzenia
@@ -181,7 +181,7 @@ popisuje [docs/navigate_to_pose.md](docs/navigate_to_pose.md).
 - Bez `--lio` beží navigácia v `odom` a globálna lokalizácia nie je.
 - Caster zatiaľ nemá chodca, nasledovanie ani sprevádzanie. Nav2
   s ním je v aréne vyskúšaný cez dvere medzi recepciou a chodbou a hornými
-  dverami a cez posuvné dvere do bodu B.
+  dverami a cez posuvné dvere do bodu B. Rozšírené dvere do OR vyskúšané nie sú.
 - Poloha dvoch lidarov castera je približná, konečná montáž sa ešte rieši.
 - Kolízia chodca je len trigger, robot cez neho prejde.
 - Nasledovanie a sprevádzanie sú beta verzie: otestované len na niekoľkých
@@ -192,4 +192,4 @@ popisuje [docs/navigate_to_pose.md](docs/navigate_to_pose.md).
 - S `--lio` je mapa pri štarte prázdna a Nav2 plánuje aj cez miesta, ktoré
   ešte nevidel. Do vzdialeného cieľa môže zájsť do slepej miestnosti; escort
   len s cieľom B v aréne sa tak zasekol, s medzibodmi cez dvere prešiel.
-- Isaac občas spadne na chybe GPU `DEVICE_LOST`(klasika)_
+- Isaac občas spadne na chybe GPU `DEVICE_LOST`.

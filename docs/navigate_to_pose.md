@@ -8,12 +8,11 @@ rozhranie, spustí sa pridaním `--mrvk`.
 
 ## Spustenie
 
-Kód je vo vetve `sim-navigation` repozitára `RoboCup-FEI/navigation-Simulation`
-(do `main` zatiaľ nie je zlúčený). Použite jej najnovší commit; `--lio` pre castera
-v commite `fd1d435` a starších nie je.
+Kód je vo vetve `main` repozitára `RoboCup-FEI/navigation-Simulation`, použite jej
+najnovší commit. Vývoj pokračuje vo vetve `sim-navigation`.
 
 ```bash
-git clone -b sim-navigation git@github.com:RoboCup-FEI/navigation-Simulation.git ~/robocup_ws
+git clone https://github.com/RoboCup-FEI/navigation-Simulation.git ~/robocup_ws
 ```
 
 Potrebné: Ubuntu 24.04, ROS 2 Jazzy, Isaac Sim 6.2 a zbuildovaný Super-LIO
