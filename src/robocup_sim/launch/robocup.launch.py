@@ -8,6 +8,8 @@
 # lio:=true: odom -> robot pocita Super-LIO (MRVK Hesai + IMU, caster predny Fairy a jeho
 # IMU; workspace ~/lio_ws), map -> odom
 # slam_toolbox a Nav2 ma ciele v map. Isaac musi bezat s --lio, inak TF publikuju dvaja.
+# amcl:=true (caster, s lio:=true): map -> odom pocita AMCL v znamej mape maps/arena.yaml
+# (isaac/make_arena_map.py) namiesto slam_toolbox.
 import math
 import os
 
@@ -33,10 +35,15 @@ CASTER_UNSUPPORTED = ('predictor', 'follow', 'escort')
 
 def check_robot(context):
     if LaunchConfiguration('robot').perform(context) != 'caster':
+        if LaunchConfiguration('amcl').perform(context) == 'true':
+            raise RuntimeError('amcl:=true je zatial len pre robot:=caster')
         return []
     used = [a for a in CASTER_UNSUPPORTED if LaunchConfiguration(a).perform(context) == 'true']
     if used:
         raise RuntimeError(f"robot:=caster zatial nepodporuje {', '.join(used)}:=true (pouzi robot:=mrvk)")
+    amcl = LaunchConfiguration('amcl').perform(context) == 'true'
+    if amcl and LaunchConfiguration('lio').perform(context) != 'true':
+        raise RuntimeError('amcl:=true potrebuje lio:=true')
     if (LaunchConfiguration('nav').perform(context) == 'true'
             and LaunchConfiguration('planner').perform(context) != 'teb'):
         raise RuntimeError('robot:=caster ma Nav2 parametre len pre planner:=teb')
@@ -189,14 +196,15 @@ def generate_launch_description():
         launch_arguments={'planner': LaunchConfiguration('planner'),
                           'robot': robot,
                           'map': LaunchConfiguration('lio'),
+                          'amcl': LaunchConfiguration('amcl'),
                           'cmd_vel_out': '/cmd_vel'}.items(),
         condition=IfCondition(nav),
     )
     # slam_toolbox je od Jazzy lifecycle node: po starte ho treba nakonfigurovat
     # a aktivovat, inak zostane unconfigured a nepublikuje /map ani map->odom
     slam_condition = IfCondition(PythonExpression(
-        ["'", nav, "' == 'true' and 'true' in ('", LaunchConfiguration('slam'), "', '",
-         LaunchConfiguration('lio'), "')"]))
+        ["'", nav, "' == 'true' and '", LaunchConfiguration('amcl'), "' != 'true' and 'true' in ('",
+         LaunchConfiguration('slam'), "', '", LaunchConfiguration('lio'), "')"]))
     slam = LifecycleNode(
         package='slam_toolbox', executable='async_slam_toolbox_node',
         name='slam_toolbox', namespace='', output='screen',
@@ -223,6 +231,22 @@ def generate_launch_description():
         ),
         condition=slam_condition,
     )
+
+    amcl_condition = IfCondition(LaunchConfiguration('amcl'))
+    pose = {f'initial_pose.{axis}': ParameterValue(LaunchConfiguration(f'start_{axis}'),
+                                                   value_type=float) for axis in ('x', 'y', 'yaw')}
+    localization = [
+        Node(package='nav2_map_server', executable='map_server', name='map_server',
+             output='screen', condition=amcl_condition,
+             parameters=[use_sim_time, {'yaml_filename': LaunchConfiguration('map_file')}]),
+        Node(package='nav2_amcl', executable='amcl', name='amcl', output='screen',
+             condition=amcl_condition,
+             parameters=[os.path.join(pkg, 'config', 'nav2', 'nav2_params_amcl.yaml'),
+                         use_sim_time, pose]),
+        Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
+             name='lifecycle_manager_localization', output='screen', condition=amcl_condition,
+             parameters=[use_sim_time, {'autostart': True, 'node_names': ['map_server', 'amcl']}]),
+    ]
 
     predictor_condition = IfCondition(LaunchConfiguration('predictor'))
     ground_segmentation = Node(
@@ -274,6 +298,13 @@ def generate_launch_description():
                               description='Pri nav:=true aj slam_toolbox (mapa pre RViz)'),
         DeclareLaunchArgument('lio', default_value='false',
                               description='Odometria zo Super-LIO, SLAM a ciele v map (Isaac s --lio)'),
+        DeclareLaunchArgument('amcl', default_value='false',
+                              description='AMCL v znamej mape namiesto slam_toolbox (s lio:=true)'),
+        DeclareLaunchArgument('map_file', default_value=os.path.join(pkg, 'maps', 'arena.yaml'),
+                              description='Mapa pre amcl:=true'),
+        *[DeclareLaunchArgument(f'start_{axis}', default_value='0.0',
+                                description=f'Startova poza robota v map ({axis}) pre AMCL')
+          for axis in ('x', 'y', 'yaw')],
         DeclareLaunchArgument('follow', default_value='false',
                               description='Nasledovanie cloveka (potrebuje nav:=true predictor:=true)'),
         DeclareLaunchArgument('escort', default_value='false',
@@ -299,6 +330,7 @@ def generate_launch_description():
         slam,
         slam_activate,
         slam_configure,
+        *localization,
         ground_segmentation,
         obstacle_predictor,
         person_follower,

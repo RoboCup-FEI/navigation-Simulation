@@ -51,9 +51,10 @@ Caster (predvolený robot):
 ./run.sh --world empty --x 0 --y 0 --yaw 0          # prázdny svet, RViz, ovládanie cez rqt
 ./run.sh --nav --world empty --x 0 --y 0 --yaw 0    # + Nav2 (TEB), ciele v odom
 ./run.sh --lio --x 8.853 --y -0.187 --yaw 3.133     # aréna: Nav2 a SLAM, odometria zo Super-LIO, ciele v map
+./run.sh --amcl --x 8.853 --y -0.187 --yaw 3.133    # ako --lio, ale AMCL v hotovej mape arény namiesto SLAMu
 ```
 
-Caster zatiaľ podporuje len `--nav`, `--slam`, `--lio`, `--build`, `--headless`, `--world`
+Caster zatiaľ podporuje len `--nav`, `--slam`, `--lio`, `--amcl`, `--build`, `--headless`, `--world`
 a `--x/--y/--yaw`. Ostatné voľby sú pre MRVK a `run.sh` ich s casterom odmietne.
 
 MRVK:
@@ -101,7 +102,7 @@ popisuje [docs/navigate_to_pose.md](docs/navigate_to_pose.md).
   pôdorys z geometrie robota (šírka 0.73 m), bez tvrdej rezervy pri prekážkach
   (len mäkká penalizácia v TEB od 8 cm), zrýchlenia. Dverami s pevnou zárubňou
   (0.915 m) prejde; posuvné dvere na ceste do bodu B sa pri
-  načítaní arény odsunú z 0.81 na 1.61 m, dvere do OR z 0.60 na 1.20 m (`DOOR_SHIFT` v `robocup_isaac.py`).
+  načítaní arény odsunú z 0.81 na 1.61 m, dvere do OR z 0.60 na 1.20 m (`DOOR_SHIFT` v `isaac/arena.py`).
   Regulátor má rozchod 0.71 m namiesto 0.56 m, lebo široké kolesá sa pri otáčaní šmýkajú.
 - **Isaac** pre MRVK (`src/robocup_sim/isaac`): aréna alebo prázdna podlaha, robot
   model v2 (Hesai XT16, kamera Basler, IMU z Livoxu) na kinematickom podvozku
@@ -112,6 +113,12 @@ popisuje [docs/navigate_to_pose.md](docs/navigate_to_pose.md).
   (200 Hz). `hesai_lio_points.py` pridá bodom čas
   a kanál, `lio_odom.py` prevedie výstup na `/odom` a TF. Počiatok je štartová
   póza robota v aréne, takže súradnice v `map` sedia s arénou.
+- **Známa mapa** (`--amcl`, len caster v predvolenej aréne): `map → odom` počíta
+  AMCL v mape `maps/arena.yaml`, odometria ostáva zo Super-LIO. Nav2 pozná celú
+  arénu od štartu. Štartovú polohu berie z `--x --y --yaw`. Mapa je rez modelom
+  arény vo výške, ktorú vidia lidary; po zmene arény alebo `DOOR_SHIFT` ju treba
+  vyrobiť znova: `~/isaacsim/python.sh src/robocup_sim/isaac/make_arena_map.py`.
+  Chyba polohy v `map` priemerne 2.5 cm, najviac 8.6 cm (`--lio` 1.5 a 4.7 cm).
 - **Chodec** (`--person`): postava z IsaacSim Replicator Agent, ktorá chodí
   dokola po zadaných bodoch po navmeshi.
 - **Vnímanie** (`--predictor`): Hesai → `ground_segmentation_ros2` →
@@ -168,6 +175,7 @@ popisuje [docs/navigate_to_pose.md](docs/navigate_to_pose.md).
 - Lokalizácia `--lio`: odometria zo Super-LIO (patch s robustnými váhami
   a integráciou všetkých vzoriek IMU), `map → odom` zo slam_toolboxu, ciele
   v `map`. V aréne chyba polohy do ~6 cm (MRVK) a ~5 cm (caster).
+- Známa mapa arény a AMCL (`--amcl`) ako druhá možnosť lokalizácie castera.
 - Návod a príklad klienta pre `/navigate_to_pose` v `docs/`.
 - slam_toolbox len s `--slam`, lebo do mapy zapisoval prechádzajúcich ľudí
   ako steny.
@@ -182,6 +190,10 @@ popisuje [docs/navigate_to_pose.md](docs/navigate_to_pose.md).
 - Caster zatiaľ nemá chodca, nasledovanie ani sprevádzanie. Nav2
   s ním je v aréne vyskúšaný cez dvere medzi recepciou a chodbou a hornými
   dverami a cez posuvné dvere do bodu B. Rozšírené dvere do OR vyskúšané nie sú.
+- Caster sa v `--lio` aj `--amcl` občas zasekne pri otáčaní blízko steny,
+  napr. na ceste z hornej miestnosti do (6.2, 1.95).
+- Cieľ v stene môže skončiť `SUCCEEDED`, aj keď robot stojí do 0.6 m od neho:
+  plánovač ho nahradí najbližším voľným bodom do 0.5 m.
 - Poloha dvoch lidarov castera je približná, konečná montáž sa ešte rieši.
 - Kolízia chodca je len trigger, robot cez neho prejde.
 - Nasledovanie a sprevádzanie sú beta verzie: otestované len na niekoľkých

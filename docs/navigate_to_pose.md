@@ -23,6 +23,8 @@ cd ~/robocup_ws
 ./run.sh --lio --x 8.853 --y -0.187 --yaw 3.133
 ```
 
+S `--amcl` namiesto `--lio` pozná Nav2 celú mapu arény od štartu, rozhranie je rovnaké.
+
 Robot štartuje v bode A arény. Akcia je pripravená, keď
 `ros2 action list` vypíše `/navigate_to_pose`; pri teste to trvalo asi pol
 minúty, pri prvom spustení Isaacu niekoľko minút. **Prvých asi 10 s po štarte
@@ -171,6 +173,9 @@ s casterom, ostatné s MRVK):
   s `error_code` 0, nie `CANCELED`.
 - **Cieľ mimo arény** (ďalej než asi 15 m od robota): `ABORTED` s kódom 204
   hneď.
+- **Pozor, `SUCCEEDED` ďaleko od cieľa:** ak je cieľ v stene, Nav2 ho môže nahradiť
+  najbližším voľným bodom do 0,5 m. Caster tak v teste ohlásil `SUCCEEDED` 0,58 m
+  od cieľa. Príchod si overte podľa polohy robota v `map`.
 - **Cieľ v stene alebo v prekážke:** robot sa ho snaží dosiahnuť, zotavuje sa
   (otočka, čakanie 5 s, cúvnutie) a `ABORTED` príde až po dlhšom čase, v teste
   po 85 s s kódom 100. **Časový limit si strážte sami** a cieľ zrušte.
@@ -186,7 +191,7 @@ s casterom, ostatné s MRVK):
 
 ## Známe obmedzenia
 
-- **Prázdna mapa pri štarte:** Nav2 plánuje aj cez miesta, ktoré ešte nevidel.
+- **Prázdna mapa pri štarte (len `--lio`):** Nav2 plánuje aj cez miesta, ktoré ešte nevidel.
   Do vzdialeného cieľa môže najprv zájsť do slepej miestnosti a potom sa vrátiť.
   Pri dlhých presunoch pomáha poslať najprv medzibod (napr. cez body vyššie).
 - **Jeden ovládač naraz:** `navigate_to_pose`, follow a escort riadia toho istého

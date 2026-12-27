@@ -3,10 +3,10 @@
 # robota, relay lidaru, RViz, ovladanie cez rqt, volitelne Nav2).
 #
 # Predvoleny robot je caster (Filipov podvozok, pohyb fyzikou cez kolesa, lidar Fairy).
-# Zatial vie len --nav (TEB), --slam, --lio a volby Isaacu bez chodca; zvysok je pre MRVK:
+# Zatial vie len --nav (TEB), --slam, --lio, --amcl a volby Isaacu bez chodca; zvysok je pre MRVK:
 #   ./run.sh --nav --world empty --x 0 --y 0 --yaw 0   caster s Nav2 v prazdnom svete
 #   ./run.sh --mrvk ...      robot MRVK (shoddy), vsetky volby nizsie (bez --mrvk len --nav, --slam,
-#                            --lio, --build a volby Isaacu bez chodca)
+#                            --lio, --amcl, --build a volby Isaacu bez chodca)
 #
 #   ./run.sh                 pri prvom behu zbuilduje ws, potom spusti vsetko
 #   ./run.sh --build         najprv prebuilduje ws
@@ -15,6 +15,8 @@
 #   ./run.sh --lio           odometriu pocita Super-LIO (3D lidar + IMU), nie Isaac; zapne aj --nav
 #                            a SLAM, ciele su v map. Potrebuje zbuildovany ~/lio_ws (LIO_WS).
 #                            Da sa pridat k --follow aj --escort
+#   ./run.sh --amcl          ako --lio, ale namiesto SLAMu AMCL v hotovej mape areny
+#                            (maps/arena.yaml, vyraba ju isaac/make_arena_map.py); len caster
 #   ./run.sh --mrvk --nav --planner dwb    lokalny planner: teb (default) | dwb | tr
 #   ./run.sh --mrvk --model v1   povodny model MRVK (default v2)
 #   ./run.sh --mrvk --predictor     segmentacia zeme z Hesai + dynamic_obstacle_predictor
@@ -51,6 +53,10 @@ PREDICTOR=false
 FOLLOW=false
 ESCORT=false
 LIO=false
+AMCL=false
+# startova poza v map pre AMCL, rovnake predvolene hodnoty ako robocup_isaac.py
+START_X=1.0 START_Y=0.0 START_YAW=0.0
+WORLD_SET=false
 ESCORT_GOAL=-1.929,2.481,3.008
 SLAM=false
 PLANNER=teb
@@ -64,6 +70,14 @@ while [ $# -gt 0 ]; do
         --nav) NAV=true ;;
         --slam) SLAM=true ;;
         --lio) LIO=true; NAV=true; ISAAC_ARGS+=(--lio) ;;
+        --amcl) AMCL=true; LIO=true; NAV=true; ISAAC_ARGS+=(--lio) ;;
+        --x) START_X="$2"; ISAAC_ARGS+=("$1" "$2"); shift ;;
+        --y) START_Y="$2"; ISAAC_ARGS+=("$1" "$2"); shift ;;
+        --yaw) START_YAW="$2"; ISAAC_ARGS+=("$1" "$2"); shift ;;
+        --x=*) START_X="${1#*=}"; ISAAC_ARGS+=("$1") ;;
+        --y=*) START_Y="${1#*=}"; ISAAC_ARGS+=("$1") ;;
+        --yaw=*) START_YAW="${1#*=}"; ISAAC_ARGS+=("$1") ;;
+        --world|--world=*) WORLD_SET=true; ISAAC_ARGS+=("$1") ;;
         --predictor) PREDICTOR=true ;;
         --follow) FOLLOW=true; NAV=true; PREDICTOR=true ;;
         --escort) ESCORT=true; NAV=true; PREDICTOR=true ;;
@@ -92,6 +106,11 @@ if [ "$ROBOT" = caster ]; then
 fi
 if [ "$ESCORT" = true ] && [[ " ${ISAAC_ARGS[*]} " != *" --person-follows-robot "* ]]; then
     ISAAC_ARGS+=(--person-follows-robot 1.2)
+fi
+
+if [ "$AMCL" = true ] && { [ "$ROBOT" != caster ] || [ "$WORLD_SET" = true ]; }; then
+    echo "[run.sh] --amcl works only with caster in the default arena (no --mrvk, no --world)" >&2
+    exit 1
 fi
 
 LIO_SETUP=""
@@ -190,7 +209,7 @@ if ((t >= STARTUP_TIMEOUT)); then
 fi
 
 echo "[run.sh] starting ROS 2 side"
-ros "exec ros2 launch robocup_sim robocup.launch.py robot:=$ROBOT nav:=$NAV planner:=$PLANNER model:=$MODEL predictor:=$PREDICTOR follow:=$FOLLOW escort:=$ESCORT escort_goal:='$ESCORT_GOAL' slam:=$SLAM lio:=$LIO" &
+ros "exec ros2 launch robocup_sim robocup.launch.py robot:=$ROBOT nav:=$NAV planner:=$PLANNER model:=$MODEL predictor:=$PREDICTOR follow:=$FOLLOW escort:=$ESCORT escort_goal:='$ESCORT_GOAL' slam:=$SLAM lio:=$LIO amcl:=$AMCL start_x:=$START_X start_y:=$START_Y start_yaw:=$START_YAW" &
 LAUNCH_PID=$!
 
 wait -n "$ISAAC_PID" "$LAUNCH_PID" || true

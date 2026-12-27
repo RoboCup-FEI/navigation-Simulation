@@ -1,0 +1,52 @@
+# Lokalizacia v znamej mape: map_server + AMCL (robocup.launch.py amcl:=true, len caster).
+# Nacita sa po nav2_params_map.yaml. Odometria je zo Super-LIO (chyba do ~3 cm), AMCL opravuje
+# len jej pomaly drift, preto male alpha (s 0.0005 sa vsak po starte nestihol ustalit).
+# Startovu pozu (initial_pose) doplni launch z --x --y --yaw.
+amcl:
+  ros__parameters:
+    global_frame_id: map
+    odom_frame_id: odom
+    base_frame_id: base_footprint
+    scan_topic: /scan
+    map_topic: /map
+    set_initial_pose: true
+    always_reset_initial_pose: false
+    tf_broadcast: true
+    # map -> odom plati do casu skenu + transform_tolerance (preco 1 s, pise slam_toolbox_lio.yaml)
+    transform_tolerance: 1.0
+
+    robot_model_type: "nav2_amcl::DifferentialMotionModel"
+    alpha1: 0.005
+    alpha2: 0.005
+    alpha3: 0.005
+    alpha4: 0.005
+    alpha5: 0.005
+    min_particles: 500
+    max_particles: 2000
+    pf_err: 0.02
+    pf_z: 0.99
+    update_min_d: 0.1
+    update_min_a: 0.1
+    resample_interval: 1
+    recovery_alpha_fast: 0.0
+    recovery_alpha_slow: 0.0
+    save_pose_rate: 0.5
+
+    laser_model_type: likelihood_field
+    laser_likelihood_max_dist: 0.5
+    laser_min_range: 0.1
+    laser_max_range: 15.0
+    max_beams: 360
+    sigma_hit: 0.05
+    z_hit: 0.9
+    z_rand: 0.1
+    z_max: 0.0
+    z_short: 0.0
+    lambda_short: 0.1
+    do_beamskip: false
+
+# cela mapa je znama od startu: globalna costmapa ma jej rozmer a neposuva sa s robotom
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      rolling_window: false
